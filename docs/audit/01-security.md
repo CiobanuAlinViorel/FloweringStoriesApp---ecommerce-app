@@ -5,26 +5,26 @@
 
 ## Authorization matrix (current state)
 
-| Route | Method | Who can call it today | Who should | Status |
-|---|---|---|---|---|
-| `/api/address` | GET | **anyone**: returns ALL addresses | nobody (delete route) | 🔴 |
-| `/api/address` | POST | anyone | – | 🔴 |
-| `/api/address/[id]` | PUT/DELETE | **anyone** | owner/admin | 🔴 |
-| `/api/product/[id]` | PUT | **anyone** (edits subcategories) | admin | 🔴 |
-| `/api/product/[id]/stock` | PUT | **anyone**: sets any stock value | admin | 🔴 |
-| `/api/product/[id]/reserve-stock` | POST | anyone, unlimited | (redesign, see BL-01) | 🔴 |
-| `/api/product/[id]/release-stock` | POST | anyone, **unlimited amount** | (redesign) | 🔴 |
-| `/api/product` | POST | anyone (debug dump) | delete | 🟡 |
-| `/api/order/[id]` | GET | **anyone if not logged in** | owner/admin/guest with token | 🔴 |
-| `/api/order/[id]` | DELETE | owner or admin | admin only (soft-delete) | 🟡 |
-| `/api/admin/stats` | GET | **anyone** | admin | 🔴 |
-| `/api/admin/stats/ordersBy*` | GET | **anyone** | admin | 🟠 |
-| `/api/admin/recent-orders` | GET | **anyone** (names + emails) | admin | 🔴 |
-| `/api/admin/settings` | GET | anyone (and it **creates** a doc on GET) | public DTO only | 🟠 |
-| `/api/settings` | POST `clearCache` | anyone | delete | 🟢 |
-| `/api/send-order-email` | POST | anyone (limited by guards) | internal only | 🟡 |
-| `/api/payments/create-intent` | POST | anyone, for any orderId | order owner | 🟠 |
-| `/api/product/[id]/reviews`, `/api/product` GET | GET | anyone; **exposes reviewer emails** | public, without emails | 🟠 |
+| Route                                           | Method            | Who can call it today                    | Who should                   | Status |
+| ----------------------------------------------- | ----------------- | ---------------------------------------- | ---------------------------- | ------ |
+| `/api/address`                                  | GET               | **anyone**: returns ALL addresses        | nobody (delete route)        | 🔴     |
+| `/api/address`                                  | POST              | anyone                                   | –                            | 🔴     |
+| `/api/address/[id]`                             | PUT/DELETE        | **anyone**                               | owner/admin                  | 🔴     |
+| `/api/product/[id]`                             | PUT               | **anyone** (edits subcategories)         | admin                        | 🔴     |
+| `/api/product/[id]/stock`                       | PUT               | **anyone**: sets any stock value         | admin                        | 🔴     |
+| `/api/product/[id]/reserve-stock`               | POST              | anyone, unlimited                        | (redesign, see BL-01)        | 🔴     |
+| `/api/product/[id]/release-stock`               | POST              | anyone, **unlimited amount**             | (redesign)                   | 🔴     |
+| `/api/product`                                  | POST              | anyone (debug dump)                      | delete                       | 🟡     |
+| `/api/order/[id]`                               | GET               | **anyone if not logged in**              | owner/admin/guest with token | 🔴     |
+| `/api/order/[id]`                               | DELETE            | owner or admin                           | admin only (soft-delete)     | 🟡     |
+| `/api/admin/stats`                              | GET               | **anyone**                               | admin                        | 🔴     |
+| `/api/admin/stats/ordersBy*`                    | GET               | **anyone**                               | admin                        | 🟠     |
+| `/api/admin/recent-orders`                      | GET               | **anyone** (names + emails)              | admin                        | 🔴     |
+| `/api/admin/settings`                           | GET               | anyone (and it **creates** a doc on GET) | public DTO only              | 🟠     |
+| `/api/settings`                                 | POST `clearCache` | anyone                                   | delete                       | 🟢     |
+| `/api/send-order-email`                         | POST              | anyone (limited by guards)               | internal only                | 🟡     |
+| `/api/payments/create-intent`                   | POST              | anyone, for any orderId                  | order owner                  | 🟠     |
+| `/api/product/[id]/reviews`, `/api/product` GET | GET               | anyone; **exposes reviewer emails**      | public, without emails       | 🟠     |
 
 ---
 
@@ -143,11 +143,17 @@ Many routes return `error.message` / `details` / the whole `error` object to the
 
 ```ts
 // lib/auth/guards.ts
-export async function requireUser() { /* getServerSession(authOptions) → throw 401 */ }
-export async function requireAdmin() { /* + role === 'admin' → throw 403 */ }
+export async function requireUser() {
+  /* getServerSession(authOptions) → throw 401 */
+}
+export async function requireAdmin() {
+  /* + role === 'admin' → throw 403 */
+}
 
 // lib/http.ts
-export function handleError(e: unknown) { /* Sentry.captureException + generic JSON */ }
+export function handleError(e: unknown) {
+  /* Sentry.captureException + generic JSON */
+}
 ```
 
 Plus: `mongoose.set('sanitizeFilter', true)` in `lib/mongodb.ts`, zod-validate **every** input (including route params as ObjectId), and a shared rate-limit util backed by Redis/KV.

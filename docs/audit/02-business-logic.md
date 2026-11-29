@@ -24,6 +24,7 @@ Cancel ──► /cancel  ("order not placed" – but it was)
 The order API trusts that the reservation happened ([order/route.ts:113-115](../../app/api/order/route.ts#L113-L115)), and payment never decrements stock.
 
 **Fix options (pick one, see open question Q1):**
+
 1. **No reservation (recommended for this size of shop):** the cart is just intent. At checkout, decrement atomically: `findOneAndUpdate({_id, stock:{$gte:q}}, {$inc:{stock:-q}})` inside a transaction for all items. Restore stock on `checkout.session.expired` / cancel.
 2. **Time-boxed reservation:** a `Reservation {product, qty, cartId, expiresAt}` collection with a TTL index. Available = stock − active reservations.
 
@@ -35,6 +36,7 @@ See SEC-01. Also: money is stored as floats (`price: Number`, `lineAmount`). `0.
 ## 🟠 BL-03 – Order is created before payment, and unpaid orders pollute everything
 
 [checkout/page.tsx:248-287](../../app/checkout/page.tsx#L248-L287) creates the order first, then the Stripe session. A cancelled or abandoned payment leaves an order with `status: "pending"` + `payment.status: "processing"` forever. Every retry creates **another** order and another `Address`. Consequences:
+
 - The admin dashboard "pending orders" ([admin/stats/route.ts:13](../../app/api/admin/stats/route.ts#L13)) counts unpaid orders as work to do.
 - **Top products** ([top-products/route.ts:19-49](../../app/api/admin/top-products/route.ts#L19-L49)) aggregate **all** `OrderItem`s, including unpaid ones, as "sold" and "revenue".
 - Charts count all orders.
@@ -60,6 +62,7 @@ Analytics count only `paid+` orders. Run a periodic cleanup (or rely on Stripe `
 ## 🟠 BL-05 – Webhook is incomplete
 
 [app/api/payments/webhook/route.ts](../../app/api/payments/webhook/route.ts):
+
 - Keeps `status: "pending"` after payment, so there is no way to tell paid from unpaid in the order status.
 - Doesn't compare `amount_total` with the order total (see SEC-01).
 - Doesn't handle `checkout.session.expired`, `checkout.session.async_payment_failed`, or `charge.refunded`.
@@ -81,13 +84,13 @@ Deleting a product ([product/book/[id]/route.ts:174-180](../../app/api/product/b
 
 ## 🟠 BL-08 – Shipping rules exist in 3+ places, and the order total ≠ the charge
 
-| Location | Threshold / cost |
-|---|---|
-| [checkout/page.tsx:144](../../app/checkout/page.tsx#L144) (what the user sees) | `> 100` free, else 15 |
-| [create-intent/route.ts:139](../../app/api/payments/create-intent/route.ts#L139) (what Stripe charges; `useSettings` is never passed) | `>= 100` free, else 15 |
-| [ShopSettings model](../../lib/models/ShopSettings.ts#L51-L52) default | 100 / 15 |
-| [app/page.tsx:246-249](../../app/page.tsx#L246-L249) default | **50 / 5** |
-| Admin settings form | edits the DB, which nothing reads at checkout |
+| Location                                                                                                                              | Threshold / cost                              |
+| ------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------- |
+| [checkout/page.tsx:144](../../app/checkout/page.tsx#L144) (what the user sees)                                                        | `> 100` free, else 15                         |
+| [create-intent/route.ts:139](../../app/api/payments/create-intent/route.ts#L139) (what Stripe charges; `useSettings` is never passed) | `>= 100` free, else 15                        |
+| [ShopSettings model](../../lib/models/ShopSettings.ts#L51-L52) default                                                                | 100 / 15                                      |
+| [app/page.tsx:246-249](../../app/page.tsx#L246-L249) default                                                                          | **50 / 5**                                    |
+| Admin settings form                                                                                                                   | edits the DB, which nothing reads at checkout |
 
 - At exactly €100.00 the UI charges €15 but Stripe charges €0 (`>` vs `>=`).
 - `Order.totalAmount` = sum of items **without shipping** ([order/route.ts:123](../../app/api/order/route.ts#L123)), but Stripe charges items + shipping, and the webhook then overwrites `payment.amount`, so `totalAmount` ≠ `payment.amount`.

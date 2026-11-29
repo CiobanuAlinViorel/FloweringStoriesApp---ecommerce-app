@@ -4,17 +4,17 @@
 import { useShopSettings } from '@/contexts/ShopSettingsContext';
 
 interface FeatureGuardProps {
-    feature: 'enableReviews' | 'enableWishlist' | 'enableNewsletter' | 'enableNotifications';
-    children: React.ReactNode;
-    fallback?: React.ReactNode;
+  feature: 'enableReviews' | 'enableWishlist' | 'enableNewsletter' | 'enableNotifications';
+  children: React.ReactNode;
+  fallback?: React.ReactNode;
 }
 
 export function FeatureGuard({ feature, children, fallback = null }: FeatureGuardProps) {
-    const { settings } = useShopSettings();
+  const { settings } = useShopSettings();
 
-    if (!settings || !settings.features[feature]) {
-        return <>{fallback}</>;
-    }
+  if (!settings || !settings.features[feature]) {
+    return <>{fallback}</>;
+  }
 
-    return <>{children}</>;
+  return <>{children}</>;
 }

@@ -6,21 +6,21 @@ import User from '@/lib/models/User';
 import { NextResponse } from 'next/server';
 
 export async function GET() {
-    try {
-        await connectToDatabase();
+  try {
+    await connectToDatabase();
 
-        const totalOrders = await Order.countDocuments();
-        const pendingOrders = await Order.countDocuments({ status: 'pending' });
-        const totalProducts = await Product.countDocuments();
-        const totalUsers = await User.countDocuments();
+    const totalOrders = await Order.countDocuments();
+    const pendingOrders = await Order.countDocuments({ status: 'pending' });
+    const totalProducts = await Product.countDocuments();
+    const totalUsers = await User.countDocuments();
 
-        return NextResponse.json({
-            totalOrders,
-            pendingOrders,
-            totalProducts,
-            totalUsers,
-        });
-    } catch (error) {
-        return NextResponse.json({ error: 'Eroare la obținerea statisticilor' }, { status: 500 });
-    }
+    return NextResponse.json({
+      totalOrders,
+      pendingOrders,
+      totalProducts,
+      totalUsers,
+    });
+  } catch (error) {
+    return NextResponse.json({ error: 'Eroare la obținerea statisticilor' }, { status: 500 });
+  }
 }

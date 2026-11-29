@@ -1,16 +1,16 @@
-import { withSentryConfig } from "@sentry/nextjs/config";
-import type { NextConfig } from "next";
+import { withSentryConfig } from '@sentry/nextjs/config';
+import type { NextConfig } from 'next';
 
 const nextConfig: NextConfig = {
   // ========== IMAGE OPTIMIZATION ==========
   images: {
     remotePatterns: [
       {
-        protocol: "https",
-        hostname: "res.cloudinary.com",
+        protocol: 'https',
+        hostname: 'res.cloudinary.com',
       },
     ],
-    formats: ["image/avif", "image/webp"],
+    formats: ['image/avif', 'image/webp'],
     deviceSizes: [640, 750, 828, 1080, 1200, 1920, 2048],
     imageSizes: [16, 32, 48, 64, 96, 128, 256, 384],
     minimumCacheTTL: 31536000,
@@ -20,11 +20,11 @@ const nextConfig: NextConfig = {
 
   // ========== COMPILER OPTIMIZATION ==========
   compiler: {
-    removeConsole: process.env.NODE_ENV === "production",
+    removeConsole: process.env.NODE_ENV === 'production',
     reactRemoveProperties:
-      process.env.NODE_ENV === "production"
+      process.env.NODE_ENV === 'production'
         ? {
-            properties: ["^data-testid$"],
+            properties: ['^data-testid$'],
           }
         : false,
   },
@@ -34,55 +34,55 @@ const nextConfig: NextConfig = {
 
   // ========== EXPERIMENTAL FEATURES ==========
   experimental: {
-    cpus: Math.max(1, (require("os").cpus()?.length ?? 1) - 1),
-    optimizePackageImports: ["lucide-react", "@heroicons/react"],
+    cpus: Math.max(1, (require('os').cpus()?.length ?? 1) - 1),
+    optimizePackageImports: ['lucide-react', '@heroicons/react'],
   },
 
   // ========== HEADERS FOR CACHE ==========
   async headers() {
     return [
       {
-        source: "/(.*)",
+        source: '/(.*)',
         headers: [
           // Security headers
           {
-            key: "X-Frame-Options",
-            value: "DENY",
+            key: 'X-Frame-Options',
+            value: 'DENY',
           },
           {
-            key: "X-Content-Type-Options",
-            value: "nosniff",
+            key: 'X-Content-Type-Options',
+            value: 'nosniff',
           },
           {
-            key: "Referrer-Policy",
-            value: "origin-when-cross-origin",
-          },
-        ],
-      },
-      {
-        source: "/_next/static/:path*",
-        headers: [
-          {
-            key: "Cache-Control",
-            value: "public, max-age=31536000, immutable",
+            key: 'Referrer-Policy',
+            value: 'origin-when-cross-origin',
           },
         ],
       },
       {
-        source: "/favicon.ico",
+        source: '/_next/static/:path*',
         headers: [
           {
-            key: "Cache-Control",
-            value: "public, max-age=31536000, immutable",
+            key: 'Cache-Control',
+            value: 'public, max-age=31536000, immutable',
           },
         ],
       },
       {
-        source: "/images/:path*",
+        source: '/favicon.ico',
         headers: [
           {
-            key: "Cache-Control",
-            value: "public, max-age=31536000, immutable",
+            key: 'Cache-Control',
+            value: 'public, max-age=31536000, immutable',
+          },
+        ],
+      },
+      {
+        source: '/images/:path*',
+        headers: [
+          {
+            key: 'Cache-Control',
+            value: 'public, max-age=31536000, immutable',
           },
         ],
       },
@@ -101,8 +101,8 @@ const nextConfig: NextConfig = {
 };
 
 export default withSentryConfig(nextConfig, {
-  org: "alinviorelciobanu",
-  project: "javascript-nextjs",
+  org: 'alinviorelciobanu',
+  project: 'javascript-nextjs',
   silent: !process.env.CI,
   widenClientFileUpload: true,
 });

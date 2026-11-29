@@ -1,18 +1,18 @@
 // app/api/admin/settings/import/route.ts
-import { NextRequest, NextResponse } from "next/server";
-import { getServerSession } from "next-auth";
-import ShopSettings from "@/lib/models/ShopSettings";
-import connectToDatabase from "@/lib/mongodb";
+import { NextRequest, NextResponse } from 'next/server';
+import { getServerSession } from 'next-auth';
+import ShopSettings from '@/lib/models/ShopSettings';
+import connectToDatabase from '@/lib/mongodb';
 
-import { shopSettingsSchema } from "@/lib/validators/shoppingSettingsSchema";
-import { authOptions } from "@/lib/auth";
-import { z } from "zod";
+import { shopSettingsSchema } from '@/lib/validators/shoppingSettingsSchema';
+import { authOptions } from '@/lib/auth';
+import { z } from 'zod';
 
 export async function POST(req: NextRequest) {
   try {
     const session = await getServerSession(authOptions);
-    if (!session || session.user?.role !== "admin") {
-      return NextResponse.json({ error: "Access denied" }, { status: 403 });
+    if (!session || session.user?.role !== 'admin') {
+      return NextResponse.json({ error: 'Access denied' }, { status: 403 });
     }
 
     await connectToDatabase();
@@ -26,7 +26,7 @@ export async function POST(req: NextRequest) {
     if (!validationResult.success) {
       return NextResponse.json(
         {
-          error: "Invalid settings format",
+          error: 'Invalid settings format',
           details: z.flattenError(validationResult.error),
         },
         { status: 400 },
@@ -53,14 +53,11 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({
       success: true,
-      message: "Settings imported successfully",
+      message: 'Settings imported successfully',
       settings: updatedSettings,
     });
   } catch (error) {
-    console.error("Error importing settings:", error);
-    return NextResponse.json(
-      { error: "Failed to import settings" },
-      { status: 500 },
-    );
+    console.error('Error importing settings:', error);
+    return NextResponse.json({ error: 'Failed to import settings' }, { status: 500 });
   }
 }

@@ -1,8 +1,8 @@
 // /app/api/auth/reset-password/route.ts - VERSIUNEA FINALĂ
-import { NextRequest, NextResponse } from "next/server";
-import connectToDatabase from "@/lib/mongodb";
-import User from "@/lib/models/User";
-import bcrypt from "bcryptjs";
+import { NextRequest, NextResponse } from 'next/server';
+import connectToDatabase from '@/lib/mongodb';
+import User from '@/lib/models/User';
+import bcrypt from 'bcryptjs';
 
 export async function PUT(request: NextRequest) {
   try {
@@ -13,7 +13,7 @@ export async function PUT(request: NextRequest) {
     // Validare input
     if (!token || !password) {
       return NextResponse.json(
-        { success: false, message: "Token and password are required" },
+        { success: false, message: 'Token and password are required' },
         { status: 400 },
       );
     }
@@ -22,7 +22,7 @@ export async function PUT(request: NextRequest) {
       return NextResponse.json(
         {
           success: false,
-          message: "Password must be at least 6 characters long",
+          message: 'Password must be at least 6 characters long',
         },
         { status: 400 },
       );
@@ -36,7 +36,7 @@ export async function PUT(request: NextRequest) {
 
     if (!user) {
       return NextResponse.json(
-        { success: false, message: "Invalid or expired reset token" },
+        { success: false, message: 'Invalid or expired reset token' },
         { status: 400 },
       );
     }
@@ -53,13 +53,13 @@ export async function PUT(request: NextRequest) {
     });
 
     return NextResponse.json(
-      { success: true, message: "Password reset successfully" },
+      { success: true, message: 'Password reset successfully' },
       { status: 200 },
     );
   } catch (error) {
-    console.error("Reset password error:", error);
+    console.error('Reset password error:', error);
     return NextResponse.json(
-      { success: false, message: "An error occurred. Please try again." },
+      { success: false, message: 'An error occurred. Please try again.' },
       { status: 500 },
     );
   }
@@ -71,13 +71,10 @@ export async function GET(request: NextRequest) {
     await connectToDatabase();
 
     const { searchParams } = new URL(request.url);
-    const token = searchParams.get("token");
+    const token = searchParams.get('token');
 
     if (!token) {
-      return NextResponse.json(
-        { success: false, message: "Token is required" },
-        { status: 400 },
-      );
+      return NextResponse.json({ success: false, message: 'Token is required' }, { status: 400 });
     }
 
     // Verifică dacă token-ul este valid
@@ -88,7 +85,7 @@ export async function GET(request: NextRequest) {
 
     if (!user) {
       return NextResponse.json(
-        { success: false, message: "Invalid or expired token" },
+        { success: false, message: 'Invalid or expired token' },
         { status: 400 },
       );
     }
@@ -96,16 +93,13 @@ export async function GET(request: NextRequest) {
     return NextResponse.json(
       {
         success: true,
-        message: "Token is valid",
-        email: user.email.substring(0, 3) + "***", // Parțial ascuns pentru securitate
+        message: 'Token is valid',
+        email: user.email.substring(0, 3) + '***', // Parțial ascuns pentru securitate
       },
       { status: 200 },
     );
   } catch (error) {
-    console.error("Token validation error:", error);
-    return NextResponse.json(
-      { success: false, message: "An error occurred" },
-      { status: 500 },
-    );
+    console.error('Token validation error:', error);
+    return NextResponse.json({ success: false, message: 'An error occurred' }, { status: 500 });
   }
 }

@@ -4,25 +4,27 @@ import nodemailer from 'nodemailer';
 import connectToDatabase from '@/lib/mongodb';
 import Order from '@/lib/models/Order';
 
-
 // Configurează Nodemailer cu variabilele tale
 const createTransporter = () => {
-    if (!process.env.EMAIL_USER || !process.env.EMAIL_PASS) {
-        throw new Error('Email credentials not configured');
-    }
+  if (!process.env.EMAIL_USER || !process.env.EMAIL_PASS) {
+    throw new Error('Email credentials not configured');
+  }
 
-    return nodemailer.createTransport({
-        service: 'gmail',
-        auth: {
-            user: process.env.EMAIL_USER,
-            pass: process.env.EMAIL_PASS,
-        }
-    });
+  return nodemailer.createTransport({
+    service: 'gmail',
+    auth: {
+      user: process.env.EMAIL_USER,
+      pass: process.env.EMAIL_PASS,
+    },
+  });
 };
 
 // Template HTML pentru email
 const createEmailTemplate = (orderData: any) => {
-    const itemsHtml = orderData.populatedItems?.map((item: any) => `
+  const itemsHtml =
+    orderData.populatedItems
+      ?.map(
+        (item: any) => `
         <tr style="border-bottom: 1px solid #f0f0f0;">
             <td style="padding: 15px 10px;">
                 <div style="display: flex; align-items: center; gap: 15px;">
@@ -43,17 +45,17 @@ const createEmailTemplate = (orderData: any) => {
                 €${item.lineAmount?.toFixed(2) || '0.00'}
             </td>
         </tr>
-    `).join('') || '';
+    `,
+      )
+      .join('') || '';
 
-    const customerName = orderData.user ?
-        `${orderData.user.firstName || ''} ${orderData.user.lastName || ''}`.trim() :
-        orderData.guestName || 'Customer';
+  const customerName = orderData.user
+    ? `${orderData.user.firstName || ''} ${orderData.user.lastName || ''}`.trim()
+    : orderData.guestName || 'Customer';
 
-    const customerEmail = orderData.user ?
-        orderData.user.email :
-        orderData.guestEmail || '';
+  const customerEmail = orderData.user ? orderData.user.email : orderData.guestEmail || '';
 
-    return `
+  return `
     <!DOCTYPE html>
     <html>
     <head>
@@ -92,9 +94,13 @@ const createEmailTemplate = (orderData: any) => {
                     <p style="margin: 5px 0; color: #333;"><strong>Name:</strong> ${customerName}</p>
                     <p style="margin: 5px 0; color: #333;"><strong>Email:</strong> ${customerEmail}</p>
                     <p style="margin: 5px 0; color: #333;"><strong>Delivery:</strong> ${orderData.deliveryMethod === 'courier' ? 'Courier Delivery' : 'Store Pickup'}</p>
-                    ${orderData.address ? `
+                    ${
+                      orderData.address
+                        ? `
                     <p style="margin: 5px 0; color: #333;"><strong>Address:</strong> ${orderData.address.street || ''}, ${orderData.address.city || ''}, ${orderData.address.postalCode || ''}, ${orderData.address.country || ''}</p>
-                    ` : ''}
+                    `
+                        : ''
+                    }
                 </div>
 
                 <!-- Order Items -->
@@ -160,105 +166,101 @@ const createEmailTemplate = (orderData: any) => {
 };
 
 export async function POST(request: NextRequest) {
-    try {
-        const { orderId } = await request.json();
+  try {
+    const { orderId } = await request.json();
 
-        if (!orderId) {
-            return NextResponse.json(
-                { success: false, message: 'Order ID is required' },
-                { status: 400 }
-            );
-        }
-
-        await connectToDatabase();
-
-        const order = await Order.findById(orderId)
-            .populate('user')
-            .populate('address')
-            .populate({
-                path: 'items',
-                populate: {
-                    path: 'product',
-                    model: 'Product'
-                }
-            })
-            .lean();
-
-        if (!order) {
-            return NextResponse.json(
-                { success: false, message: 'Order not found' },
-                { status: 404 }
-            );
-        }
-
-        const orderAny = order as any;
-        if (orderAny.payment?.status !== 'succeeded') {
-            return NextResponse.json(
-                { success: false, message: 'Order payment not confirmed yet' },
-                { status: 400 }
-            );
-        }
-
-        if (orderAny.email?.confirmationSent) {
-            return NextResponse.json(
-                { success: false, message: 'Confirmation email already sent' },
-                { status: 400 }
-            );
-        }
-
-        const orderData = {
-            ...orderAny,
-            populatedItems: orderAny.items || []
-        };
-
-        const recipientEmail = orderAny.user?.email || orderAny.guestEmail;
-
-        if (!recipientEmail) {
-            return NextResponse.json(
-                { success: false, message: 'No recipient email found' },
-                { status: 400 }
-            );
-        }
-
-        const transporter = createTransporter();
-
-        const mailOptions = {
-            from: {
-                name: 'Flowering Stories',
-                address: process.env.EMAIL_FROM!
-            },
-            to: recipientEmail,
-            subject: `Order Confirmation #${orderAny._id?.toString().slice(-8)} - Flowering Stories`,
-            html: createEmailTemplate(orderData),
-        };
-
-        const info = await transporter.sendMail(mailOptions);
-
-        await Order.findByIdAndUpdate(orderId, {
-            'email.confirmationSent': true,
-            'email.confirmationSentAt': new Date()
-        });
-
-        console.log('✅ Order confirmation email sent:', info.messageId);
-
-        return NextResponse.json({
-            success: true,
-            message: 'Order confirmation email sent successfully',
-            messageId: info.messageId
-        });
-
-    } catch (error) {
-        console.error('❌ Error sending order confirmation email:', error);
-
-        const errorMessage = error instanceof Error ? error.message : 'Unknown error';
-
-        return NextResponse.json(
-            {
-                success: false,
-                message: 'Failed to send order confirmation email',
-                error: process.env.NODE_ENV === 'development' ? errorMessage : undefined
-            },
-            { status: 500 }
-        );
+    if (!orderId) {
+      return NextResponse.json(
+        { success: false, message: 'Order ID is required' },
+        { status: 400 },
+      );
     }
+
+    await connectToDatabase();
+
+    const order = await Order.findById(orderId)
+      .populate('user')
+      .populate('address')
+      .populate({
+        path: 'items',
+        populate: {
+          path: 'product',
+          model: 'Product',
+        },
+      })
+      .lean();
+
+    if (!order) {
+      return NextResponse.json({ success: false, message: 'Order not found' }, { status: 404 });
+    }
+
+    const orderAny = order as any;
+    if (orderAny.payment?.status !== 'succeeded') {
+      return NextResponse.json(
+        { success: false, message: 'Order payment not confirmed yet' },
+        { status: 400 },
+      );
+    }
+
+    if (orderAny.email?.confirmationSent) {
+      return NextResponse.json(
+        { success: false, message: 'Confirmation email already sent' },
+        { status: 400 },
+      );
+    }
+
+    const orderData = {
+      ...orderAny,
+      populatedItems: orderAny.items || [],
+    };
+
+    const recipientEmail = orderAny.user?.email || orderAny.guestEmail;
+
+    if (!recipientEmail) {
+      return NextResponse.json(
+        { success: false, message: 'No recipient email found' },
+        { status: 400 },
+      );
+    }
+
+    const transporter = createTransporter();
+
+    const mailOptions = {
+      from: {
+        name: 'Flowering Stories',
+        address: process.env.EMAIL_FROM!,
+      },
+      to: recipientEmail,
+      subject: `Order Confirmation #${orderAny._id?.toString().slice(-8)} - Flowering Stories`,
+      html: createEmailTemplate(orderData),
+    };
+
+    const info = await transporter.sendMail(mailOptions);
+
+    await Order.findByIdAndUpdate(orderId, {
+      'email.confirmationSent': true,
+      'email.confirmationSentAt': new Date(),
+    });
+
+    console.log('✅ Order confirmation email sent:', info.messageId);
+
+    return NextResponse.json({
+      success: true,
+      message: 'Order confirmation email sent successfully',
+      messageId: info.messageId,
+    });
+  } catch (error) {
+    console.error('❌ Error sending order confirmation email:', error);
+
+    const errorMessage = error instanceof Error ? error.message : 'Unknown error';
+
+    return NextResponse.json(
+      {
+        success: false,
+        message: 'Failed to send order confirmation email',
+        error: process.env.NODE_ENV === 'development' ? errorMessage : undefined,
+      },
+      { status: 500 },
+    );
+  }
 }

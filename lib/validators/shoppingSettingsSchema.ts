@@ -1,19 +1,17 @@
 // lib/validators/shopSettingsSchema.ts
-import { z } from "zod";
+import { z } from 'zod';
 
 // Helper schemas for reusability
-const colorSchema = z
-  .string()
-  .regex(/^#[0-9A-Fa-f]{6}$/, "Must be a valid hex color");
+const colorSchema = z.string().regex(/^#[0-9A-Fa-f]{6}$/, 'Must be a valid hex color');
 // const urlSchema = z.string().url().optional().or(z.literal(''));
 // const timeSchema = z.string().regex(/^([0-1]?[0-9]|2[0-3]):[0-5][0-9]$/, 'Must be in HH:MM format');
 
 // Logo validation - updated to match Mongoose schema
 const logoSchema = z
   .object({
-    favicon: z.string().optional().or(z.literal("")),
-    headerLogo: z.string().optional().or(z.literal("")),
-    footerLogo: z.string().optional().or(z.literal("")),
+    favicon: z.string().optional().or(z.literal('')),
+    headerLogo: z.string().optional().or(z.literal('')),
+    footerLogo: z.string().optional().or(z.literal('')),
     _id: z.string().optional(), // MongoDB adds this
   })
   .optional();
@@ -30,19 +28,19 @@ const colorsSchema = z
 // Address validation
 const addressSchema = z
   .object({
-    street: z.string().optional().or(z.literal("")),
-    city: z.string().optional().or(z.literal("")),
-    state: z.string().optional().or(z.literal("")),
-    postalCode: z.string().optional().or(z.literal("")),
-    country: z.string().default("Romania"),
+    street: z.string().optional().or(z.literal('')),
+    city: z.string().optional().or(z.literal('')),
+    state: z.string().optional().or(z.literal('')),
+    postalCode: z.string().optional().or(z.literal('')),
+    country: z.string().default('Romania'),
   })
   .optional();
 
 // Contact validation
 const contactSchema = z
   .object({
-    email: z.email().optional().or(z.literal("")),
-    phone: z.string().optional().or(z.literal("")),
+    email: z.email().optional().or(z.literal('')),
+    phone: z.string().optional().or(z.literal('')),
     address: addressSchema,
   })
   .optional();
@@ -50,10 +48,10 @@ const contactSchema = z
 // Social media validation
 const socialMediaSchema = z
   .object({
-    facebook: z.string().optional().or(z.literal("")),
-    instagram: z.string().optional().or(z.literal("")),
-    twitter: z.string().optional().or(z.literal("")),
-    tiktok: z.string().optional().or(z.literal("")),
+    facebook: z.string().optional().or(z.literal('')),
+    instagram: z.string().optional().or(z.literal('')),
+    twitter: z.string().optional().or(z.literal('')),
+    tiktok: z.string().optional().or(z.literal('')),
   })
   .optional();
 
@@ -61,18 +59,10 @@ const socialMediaSchema = z
 const businessHoursSchema = z
   .array(
     z.object({
-      day: z.enum([
-        "monday",
-        "tuesday",
-        "wednesday",
-        "thursday",
-        "friday",
-        "saturday",
-        "sunday",
-      ]),
+      day: z.enum(['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday']),
       isOpen: z.boolean().default(true),
-      openTime: z.string().optional().or(z.literal("")),
-      closeTime: z.string().optional().or(z.literal("")),
+      openTime: z.string().optional().or(z.literal('')),
+      closeTime: z.string().optional().or(z.literal('')),
     }),
   )
   .optional()
@@ -101,11 +91,11 @@ const featuresSchema = z
 // SEO validation
 const seoSchema = z
   .object({
-    metaTitle: z.string().max(60).optional().or(z.literal("")),
-    metaDescription: z.string().max(160).optional().or(z.literal("")),
+    metaTitle: z.string().max(60).optional().or(z.literal('')),
+    metaDescription: z.string().max(160).optional().or(z.literal('')),
     keywords: z.array(z.string()).optional().default([]),
-    googleAnalytics: z.string().optional().or(z.literal("")),
-    facebookPixel: z.string().optional().or(z.literal("")),
+    googleAnalytics: z.string().optional().or(z.literal('')),
+    facebookPixel: z.string().optional().or(z.literal('')),
   })
   .optional();
 
@@ -114,19 +104,19 @@ export const shopSettingsSchema = z.object({
   // Basic Info
   shopName: z
     .string()
-    .min(1, "Shop name is required")
-    .max(100, "Shop name must be less than 100 characters")
+    .min(1, 'Shop name is required')
+    .max(100, 'Shop name must be less than 100 characters')
     .trim(),
   description: z
     .string()
-    .min(1, "Description is required")
-    .max(500, "Description must be less than 500 characters")
+    .min(1, 'Description is required')
+    .max(500, 'Description must be less than 500 characters')
     .trim(),
   tagline: z
     .string()
-    .max(100, "Tagline must be less than 100 characters")
+    .max(100, 'Tagline must be less than 100 characters')
     .optional()
-    .or(z.literal("")),
+    .or(z.literal('')),
 
   // Branding
   logo: logoSchema,
@@ -134,17 +124,17 @@ export const shopSettingsSchema = z.object({
 
   // Business Settings
   currency: z
-    .enum(["RON", "USD", "EUR", "GBP"], {
+    .enum(['RON', 'USD', 'EUR', 'GBP'], {
       error: "The currency must be one of 'RON', 'USD', 'EUR', or 'GBP'.",
     })
-    .default("EUR"),
-  timezone: z.string().default("Europe/Bucharest"),
+    .default('EUR'),
+  timezone: z.string().default('Europe/Bucharest'),
 
   // Payment & Shipping - make paymentMethods optional to allow empty arrays
   paymentMethods: z
-    .array(z.enum(["stripe", "paypal", "bank", "cod"]))
+    .array(z.enum(['stripe', 'paypal', 'bank', 'cod']))
     .optional()
-    .default(["stripe"]),
+    .default(['stripe']),
 
   // ADDED: Extra fields that come from your store/form
   paymentMethod: z.string().optional(), // This seems to be a legacy field

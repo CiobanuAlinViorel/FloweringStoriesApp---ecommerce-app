@@ -1,12 +1,12 @@
 // /lib/auth.ts - Configurația NextAuth separată
-import CredentialsProvider from "next-auth/providers/credentials";
-import GoogleProvider from "next-auth/providers/google";
-import FacebookProvider from "next-auth/providers/facebook";
-import bcrypt from "bcryptjs";
-import connectToDatabase from "@/lib/mongodb";
-import User from "@/lib/models/User";
-import type { NextAuthOptions } from "next-auth";
-import crypto from "crypto";
+import CredentialsProvider from 'next-auth/providers/credentials';
+import GoogleProvider from 'next-auth/providers/google';
+import FacebookProvider from 'next-auth/providers/facebook';
+import bcrypt from 'bcryptjs';
+import connectToDatabase from '@/lib/mongodb';
+import User from '@/lib/models/User';
+import type { NextAuthOptions } from 'next-auth';
+import crypto from 'crypto';
 
 // next-auth v4 reads NEXTAUTH_URL internally; derive it from the single APP_URL.
 // (Validation of APP_URL happens at startup in instrumentation.ts.)
@@ -22,7 +22,7 @@ interface AppUser {
   id: string;
   email: string;
   name: string;
-  role: "user" | "admin";
+  role: 'user' | 'admin';
 }
 
 export const authOptions: NextAuthOptions = {
@@ -37,14 +37,14 @@ export const authOptions: NextAuthOptions = {
       clientSecret: process.env.FACEBOOK_CLIENT_SECRET!,
     }),
     CredentialsProvider({
-      name: "Credentials",
+      name: 'Credentials',
       credentials: {
-        email: { label: "Email", type: "text" },
-        password: { label: "Password", type: "password" },
+        email: { label: 'Email', type: 'text' },
+        password: { label: 'Password', type: 'password' },
       },
       async authorize(credentials): Promise<AppUser | null> {
         if (!credentials?.email || !credentials?.password) {
-          throw new Error("Email and password are required.");
+          throw new Error('Email and password are required.');
         }
 
         await connectToDatabase();
@@ -56,58 +56,50 @@ export const authOptions: NextAuthOptions = {
           password: string;
           firstName?: string;
           lastName?: string;
-          role?: "user" | "admin";
+          role?: 'user' | 'admin';
         };
 
         if (!user || !user.password) {
-          throw new Error("User not found.");
+          throw new Error('User not found.');
         }
 
-        const isValid = await bcrypt.compare(
-          credentials.password,
-          user.password,
-        );
+        const isValid = await bcrypt.compare(credentials.password, user.password);
         if (!isValid) {
-          throw new Error("Invalid password.");
+          throw new Error('Invalid password.');
         }
 
         return {
           id: user._id.toString(),
           email: user.email,
-          name:
-            `${user.firstName || ""} ${user.lastName || ""}`.trim() ||
-            user.email,
-          role: user.role || "user",
+          name: `${user.firstName || ''} ${user.lastName || ''}`.trim() || user.email,
+          role: user.role || 'user',
         };
       },
     }),
   ],
   pages: {
-    signIn: "/login",
+    signIn: '/login',
   },
   session: {
-    strategy: "jwt",
+    strategy: 'jwt',
   },
   callbacks: {
     async signIn({ user, account, profile }) {
-      if (account?.provider === "google" || account?.provider === "facebook") {
+      if (account?.provider === 'google' || account?.provider === 'facebook') {
         await connectToDatabase();
 
         const existingUser = await User.findOne({ email: user.email });
 
         if (!existingUser) {
-          console.log("🔍 Google Profile Data:", profile);
+          console.log('🔍 Google Profile Data:', profile);
 
           // ✅ Doar datele de bază de la Google
-          const firstName =
-            (profile as any)?.given_name || user.name?.split(" ")[0] || "";
+          const firstName = (profile as any)?.given_name || user.name?.split(' ')[0] || '';
           const lastName =
-            (profile as any)?.family_name ||
-            user.name?.split(" ").slice(1).join(" ") ||
-            "";
+            (profile as any)?.family_name || user.name?.split(' ').slice(1).join(' ') || '';
 
           // Generate random password and hash it
-          const randomPassword = crypto.randomBytes(16).toString("hex");
+          const randomPassword = crypto.randomBytes(16).toString('hex');
           const hashedPassword = await bcrypt.hash(randomPassword, 10);
 
           await User.create({
@@ -115,19 +107,19 @@ export const authOptions: NextAuthOptions = {
             firstName,
             lastName,
             password: hashedPassword,
-            role: "user",
+            role: 'user',
             // ✅ Setează valorile default pentru câmpurile noi
             birthDate: null,
-            genre: "",
-            phone: "",
+            genre: '',
+            phone: '',
             newsletter: false,
             emailVerified: true,
             isActive: true,
           });
 
-          console.log("✅ User created successfully");
+          console.log('✅ User created successfully');
         } else {
-          console.log("👤 Existing user found, logging in");
+          console.log('👤 Existing user found, logging in');
 
           // ✅ Migrație pentru utilizatori existenți
           const updateFields: any = {};
@@ -139,18 +131,18 @@ export const authOptions: NextAuthOptions = {
             updateFields.isActive = true;
           }
           if (existingUser.phone === undefined) {
-            updateFields.phone = "";
+            updateFields.phone = '';
           }
           if (existingUser.newsletter === undefined) {
             updateFields.newsletter = false;
           }
           if (existingUser.genre === undefined) {
-            updateFields.genre = "";
+            updateFields.genre = '';
           }
 
           if (Object.keys(updateFields).length > 0) {
             await User.findByIdAndUpdate(existingUser._id, updateFields);
-            console.log("✅ Updated existing user with missing fields");
+            console.log('✅ Updated existing user with missing fields');
           }
         }
       }

@@ -30,14 +30,14 @@ Types for the same object are defined **three times**: [contexts/ShopSettingsCon
 
 ### 🟠 SET-01 – Multiple sources of truth with conflicting defaults
 
-| Default source | primary color | free-shipping threshold / cost | tagline |
-|---|---|---|---|
-| [ShopSettings model](../../lib/models/ShopSettings.ts) | `#9a6a63` | 100 / 15 | – |
-| [SettingsStore.ts:41-105](../../app/stores/SettingsStore.ts#L41-L105) | `#9a6a63` | 100 / 15 | `''` |
-| [app/page.tsx:232-270](../../app/page.tsx#L232-L270) | `#9c6b63` | **50 / 5** | "Where Stories and Blooms Unite" |
-| [api/settings/route.ts:33-68](../../app/api/settings/route.ts#L33-L68) | – | – | + fields that don't exist in the schema (`heroTitle`, `instagramFeedEnabled`…) |
-| [maintenance/page.tsx:21-31](../../app/maintenance/page.tsx#L21-L31) | `#9a6a63` | – | "Our Store" |
-| [api/admin/settings/route.ts:16-28](../../app/api/admin/settings/route.ts#L16-L28) (auto-created doc) | model default | model default | – |
+| Default source                                                                                        | primary color | free-shipping threshold / cost | tagline                                                                        |
+| ----------------------------------------------------------------------------------------------------- | ------------- | ------------------------------ | ------------------------------------------------------------------------------ |
+| [ShopSettings model](../../lib/models/ShopSettings.ts)                                                | `#9a6a63`     | 100 / 15                       | –                                                                              |
+| [SettingsStore.ts:41-105](../../app/stores/SettingsStore.ts#L41-L105)                                 | `#9a6a63`     | 100 / 15                       | `''`                                                                           |
+| [app/page.tsx:232-270](../../app/page.tsx#L232-L270)                                                  | `#9c6b63`     | **50 / 5**                     | "Where Stories and Blooms Unite"                                               |
+| [api/settings/route.ts:33-68](../../app/api/settings/route.ts#L33-L68)                                | –             | –                              | + fields that don't exist in the schema (`heroTitle`, `instagramFeedEnabled`…) |
+| [maintenance/page.tsx:21-31](../../app/maintenance/page.tsx#L21-L31)                                  | `#9a6a63`     | –                              | "Our Store"                                                                    |
+| [api/admin/settings/route.ts:16-28](../../app/api/admin/settings/route.ts#L16-L28) (auto-created doc) | model default | model default                  | –                                                                              |
 
 Which defaults a visitor sees depends on which code path rendered the component.
 
@@ -62,40 +62,42 @@ Which defaults a visitor sees depends on which code path rendered the component.
 3. The only working mechanism is client-side ([MaintenanceWrapper.tsx:25](../../app/components/MaintenanceWrapper.tsx#L25)). HTML, RSC payloads and **all APIs stay fully usable** (curl and orders still work), and the page flashes.
 4. **Admin lockout:** the wrapper covers `/login`, so once maintenance is on, an admin who isn't already logged in sees the maintenance page and **cannot log in to turn it off**. The only exit is editing the DB.
 
-Also: [maintenance/page.tsx:47](../../app/maintenance/page.tsx#L47) renders its own `<html><body>` *inside* the root layout (invalid nesting / hydration errors). [MaintenanceToggle.tsx](../../app/admin/settings/components/MaintenanceToggle.tsx) calls `updateSettings` → `PUT /api/shop-settings` (404) and isn't rendered anywhere (dead code).
+Also: [maintenance/page.tsx:47](../../app/maintenance/page.tsx#L47) renders its own `<html><body>` _inside_ the root layout (invalid nesting / hydration errors). [MaintenanceToggle.tsx](../../app/admin/settings/components/MaintenanceToggle.tsx) calls `updateSettings` → `PUT /api/shop-settings` (404) and isn't rendered anywhere (dead code).
 
 ### 🟠 SET-05 – Saving settings doesn't propagate
 
 After `PUT /api/admin/settings/[id]`:
+
 - The homepage uses `unstable_cache(['shop-settings'], {revalidate: 7200, tags:['settings']})`, but **nothing ever calls `revalidateTag('settings')`**, so the homepage shows old settings for up to 2 hours.
 - `ShopSettingsContext` isn't refreshed. The admin's own header and footer stay stale until reload.
 - `/api/settings` keeps a per-instance 5-minute module cache (unused, but would be stale too).
 
 ### 🟠 SET-06 – Most settings have no effect
 
-| Setting | Effect today |
-|---|---|
-| `shippingSettings.*` | ❌ checkout and Stripe use hardcoded 100/15 (BL-08) |
-| `shippingSettings.enableLocalPickup` | ❌ pickup always offered |
-| `paymentMethods` (stripe/paypal/bank/cod) | ❌ only Stripe exists; the others are selectable but not implemented |
-| `currency` | ⚠️ admin labels only, no conversion; Stripe is always EUR (BL-09) |
-| `timezone` | ❌ unused |
-| `colors.*` | ⚠️ set as CSS variables client-side, but only **2 files** use `var(--color-primary)` while **57 files** hardcode `#9a6a63`/`#9c6b63` |
-| `logo.favicon` | ❌ layout uses the static `/flowering_stories_logo.png` |
-| `logo.footerLogo` | ❌ not editable in the form |
-| `features.enableReviews` | ❌ never checked |
-| `features.enableWishlist` | ❌ no wishlist exists |
-| `features.enableNotifications` | ❌ unused |
-| `features.enableNewsletter` | ✅ homepage + footer |
-| `features.maintenanceMode` | ⚠️ client-only, see SET-04 |
-| `seo.metaTitle/Description/keywords` | ⚠️ homepage only; other pages don't use them |
-| `seo.googleAnalytics/facebookPixel` | ❌ never injected |
-| `businessHours` | ⚠️ edited; check whether the footer displays them, otherwise unused |
-| `contact.*`, `socialMedia.*` | ✅ footer / maintenance |
+| Setting                                   | Effect today                                                                                                                         |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `shippingSettings.*`                      | ❌ checkout and Stripe use hardcoded 100/15 (BL-08)                                                                                  |
+| `shippingSettings.enableLocalPickup`      | ❌ pickup always offered                                                                                                             |
+| `paymentMethods` (stripe/paypal/bank/cod) | ❌ only Stripe exists; the others are selectable but not implemented                                                                 |
+| `currency`                                | ⚠️ admin labels only, no conversion; Stripe is always EUR (BL-09)                                                                    |
+| `timezone`                                | ❌ unused                                                                                                                            |
+| `colors.*`                                | ⚠️ set as CSS variables client-side, but only **2 files** use `var(--color-primary)` while **57 files** hardcode `#9a6a63`/`#9c6b63` |
+| `logo.favicon`                            | ❌ layout uses the static `/flowering_stories_logo.png`                                                                              |
+| `logo.footerLogo`                         | ❌ not editable in the form                                                                                                          |
+| `features.enableReviews`                  | ❌ never checked                                                                                                                     |
+| `features.enableWishlist`                 | ❌ no wishlist exists                                                                                                                |
+| `features.enableNotifications`            | ❌ unused                                                                                                                            |
+| `features.enableNewsletter`               | ✅ homepage + footer                                                                                                                 |
+| `features.maintenanceMode`                | ⚠️ client-only, see SET-04                                                                                                           |
+| `seo.metaTitle/Description/keywords`      | ⚠️ homepage only; other pages don't use them                                                                                         |
+| `seo.googleAnalytics/facebookPixel`       | ❌ never injected                                                                                                                    |
+| `businessHours`                           | ⚠️ edited; check whether the footer displays them, otherwise unused                                                                  |
+| `contact.*`, `socialMedia.*`              | ✅ footer / maintenance                                                                                                              |
 
 ### 🟡 SET-07 – The admin form has split state, so "unsaved changes" is unreliable
 
 [SettingsForm.tsx:58-107](../../app/admin/settings/components/SettingsForm.tsx#L58-L107): `shopName`, `description`, `currency`, `tagline` and `businessHours` live in the zustand store, while colors, contact, social, SEO, shipping, features and payment methods live in **local `useState` copies**. These are re-synced by an effect keyed on `[settings.shopName, settings._id]` ([:172](../../app/admin/settings/components/SettingsForm.tsx#L172)).
+
 - `hasUnsavedChanges()` compares only the store, so edits on the Colors, Contact, SEO, Shipping or Features tabs **don't trigger the unsaved-changes warning**, and pressing Back silently discards them.
 - `handleSave` pushes local state into the store, then `await setTimeout(100)` before saving ([:184-201](../../app/admin/settings/components/SettingsForm.tsx#L184-L201)). This is a race-prone hack.
 - Validation errors from the server come back per field (`issues[]`), but the UI shows only one generic string.
@@ -128,6 +130,7 @@ After `PUT /api/admin/settings/[id]`:
 ## Proposed redesign
 
 ### Principles
+
 1. **One read path, server-side:** `lib/settings/getSettings.ts`, cached with tag `settings`.
 2. **One write path:** a Server Action per section, validated with zod, ending with `revalidateTag('settings')`.
 3. **One type:** derived from the zod schema (`z.infer`). The Mongoose schema mirrors it. No other interfaces.
@@ -167,16 +170,19 @@ export async function updateShipping(input: unknown) {
 ```
 
 ### Maintenance mode (working version)
+
 - Store the flag in the settings doc **and** mirror it into something the Edge middleware can read cheaply: Vercel Edge Config, or a signed cookie, or simply check in the root layout server-side.
 - The simplest correct option: in `app/(shop)/layout.tsx` (Server Component), `if (settings.maintenanceMode && session?.user.role !== 'admin') return <Maintenance/>`. Put `/login`, `/api/auth`, `/admin` and `/maintenance` **outside** the `(shop)` route group so the admin can always log in.
 - APIs and Server Actions that mutate (checkout) also check the flag.
 
 ### Admin form
+
 - One form library (react-hook-form + `zodResolver`), **one form per tab**, each saving its own section via its action. "Dirty" state comes from the form library (`formState.isDirty`). No zustand store is needed for settings at all.
 - Uploads: signed Cloudinary upload, then save the URL. Disable save while uploading (already done).
 - History: a `SettingsVersion` collection (section, before, after, by, at). Revert = apply `before`.
 
 ### Migration steps
+
 1. Add `key: 'shop'` to the existing doc, delete extras, add a unique index.
 2. Create `lib/settings/*`. Replace `app/page.tsx` `getShopSettings`, `/api/settings`, `/api/admin/settings` GET, and `ShopSettingsContext` fetch with `getSettings()` + provider `initialSettings`.
 3. Make checkout/pricing read shipping from `getSettings()` (fixes BL-08).

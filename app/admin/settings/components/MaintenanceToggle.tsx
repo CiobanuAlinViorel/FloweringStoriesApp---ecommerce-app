@@ -16,8 +16,8 @@ export function MaintenanceToggle() {
       await updateSettings({
         features: {
           ...settings.features,
-          maintenanceMode: !settings.features.maintenanceMode
-        }
+          maintenanceMode: !settings.features.maintenanceMode,
+        },
       });
     } catch (error) {
       console.error('Error toggling maintenance mode:', error);
@@ -39,28 +39,30 @@ export function MaintenanceToggle() {
           <p className="text-gray-600 text-sm">
             {isMaintenanceMode
               ? 'Your site is currently in maintenance mode'
-              : 'Your site is live and accessible to visitors'
-            }
+              : 'Your site is live and accessible to visitors'}
           </p>
         </div>
 
         <div className="flex items-center space-x-3">
-          <span className={`px-3 py-1 rounded-full text-xs font-medium ${isMaintenanceMode
-              ? 'bg-red-100 text-red-800'
-              : 'bg-green-100 text-green-800'
-            }`}>
+          <span
+            className={`px-3 py-1 rounded-full text-xs font-medium ${
+              isMaintenanceMode ? 'bg-red-100 text-red-800' : 'bg-green-100 text-green-800'
+            }`}
+          >
             {isMaintenanceMode ? 'Maintenance' : 'Live'}
           </span>
 
           <button
             onClick={handleToggle}
             disabled={isUpdating}
-            className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 ${isMaintenanceMode ? 'bg-red-600' : 'bg-green-600'
-              } ${isUpdating ? 'opacity-50 cursor-not-allowed' : ''}`}
+            className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 ${
+              isMaintenanceMode ? 'bg-red-600' : 'bg-green-600'
+            } ${isUpdating ? 'opacity-50 cursor-not-allowed' : ''}`}
           >
             <span
-              className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${isMaintenanceMode ? 'translate-x-6' : 'translate-x-1'
-                }`}
+              className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
+                isMaintenanceMode ? 'translate-x-6' : 'translate-x-1'
+              }`}
             />
           </button>
         </div>
@@ -69,15 +71,13 @@ export function MaintenanceToggle() {
       {isMaintenanceMode && (
         <div className="mt-4 p-3 bg-yellow-50 border border-yellow-200 rounded">
           <p className="text-yellow-800 text-sm">
-            <strong>Warning:</strong> Your site is currently showing a maintenance page to all visitors.
-            Only admin users can access the site normally.
+            <strong>Warning:</strong> Your site is currently showing a maintenance page to all
+            visitors. Only admin users can access the site normally.
           </p>
         </div>
       )}
     </div>
   );
 }
-
-
 
 // Componenta helper pentru alte features

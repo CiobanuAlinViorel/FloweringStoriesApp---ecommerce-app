@@ -1,13 +1,13 @@
 // app/api/admin/settings/[id]/route.ts - For individual setting operations
-import { NextRequest, NextResponse } from "next/server";
-import { getServerSession } from "next-auth";
+import { NextRequest, NextResponse } from 'next/server';
+import { getServerSession } from 'next-auth';
 
-import ShopSettings from "@/lib/models/ShopSettings";
-import connectToDatabase from "@/lib/mongodb";
+import ShopSettings from '@/lib/models/ShopSettings';
+import connectToDatabase from '@/lib/mongodb';
 
-import { shopSettingsUpdateSchema } from "@/lib/validators/shoppingSettingsSchema";
-import { authOptions } from "@/lib/auth";
-import { z } from "zod";
+import { shopSettingsUpdateSchema } from '@/lib/validators/shoppingSettingsSchema';
+import { authOptions } from '@/lib/auth';
+import { z } from 'zod';
 
 // Rate limiting for individual updates
 const updateAttempts = new Map<string, { count: number; resetTime: number }>();
@@ -39,8 +39,8 @@ export async function GET(
 ) {
   try {
     const session = await getServerSession(authOptions);
-    if (!session || session.user?.role !== "admin") {
-      return NextResponse.json({ error: "Access denied" }, { status: 403 });
+    if (!session || session.user?.role !== 'admin') {
+      return NextResponse.json({ error: 'Access denied' }, { status: 403 });
     }
 
     await connectToDatabase();
@@ -48,10 +48,7 @@ export async function GET(
 
     const settings = await ShopSettings.findById(settingId);
     if (!settings) {
-      return NextResponse.json(
-        { error: "Settings not found" },
-        { status: 404 },
-      );
+      return NextResponse.json({ error: 'Settings not found' }, { status: 404 });
     }
 
     return NextResponse.json({
@@ -59,11 +56,8 @@ export async function GET(
       settings,
     });
   } catch (error) {
-    console.error("Error fetching setting:", error);
-    return NextResponse.json(
-      { error: "Failed to fetch setting" },
-      { status: 500 },
-    );
+    console.error('Error fetching setting:', error);
+    return NextResponse.json({ error: 'Failed to fetch setting' }, { status: 500 });
   }
 }
 
@@ -74,8 +68,8 @@ export async function PUT(
 ) {
   try {
     const session = await getServerSession(authOptions);
-    if (!session || session.user?.role !== "admin") {
-      return NextResponse.json({ error: "Access denied" }, { status: 403 });
+    if (!session || session.user?.role !== 'admin') {
+      return NextResponse.json({ error: 'Access denied' }, { status: 403 });
     }
 
     // Rate limiting
@@ -83,11 +77,9 @@ export async function PUT(
     if (!rateLimit.allowed) {
       return NextResponse.json(
         {
-          error: "Too many update attempts. Please try again later.",
+          error: 'Too many update attempts. Please try again later.',
           retryAfter: Math.ceil(
-            ((updateAttempts.get(session.user.id)?.resetTime ?? Date.now()) -
-              Date.now()) /
-              1000,
+            ((updateAttempts.get(session.user.id)?.resetTime ?? Date.now()) - Date.now()) / 1000,
           ),
         },
         { status: 429 },
@@ -98,18 +90,18 @@ export async function PUT(
     const { id: settingId } = await params; // ✅ Await params and destructure
     const body = await req.json();
 
-    console.log("Received body:", JSON.stringify(body, null, 2));
+    console.log('Received body:', JSON.stringify(body, null, 2));
 
     // Validate input
     const validationResult = shopSettingsUpdateSchema.safeParse(body);
     if (!validationResult.success) {
-      console.log("Validation failed:", z.flattenError(validationResult.error));
+      console.log('Validation failed:', z.flattenError(validationResult.error));
       return NextResponse.json(
         {
-          error: "Validation failed",
+          error: 'Validation failed',
           details: z.flattenError(validationResult.error),
           issues: validationResult.error.issues.map((issue) => ({
-            path: issue.path.join("."),
+            path: issue.path.join('.'),
             message: issue.message,
             code: issue.code,
           })),
@@ -133,27 +125,24 @@ export async function PUT(
     } = validatedData;
 
     // Special handling for logo - remove _id if it exists
-    if (cleanData.logo && typeof cleanData.logo === "object") {
+    if (cleanData.logo && typeof cleanData.logo === 'object') {
       const { _id: logoId, ...logoWithoutId } = cleanData.logo;
       cleanData.logo = logoWithoutId;
     }
 
     // Ensure paymentMethods has at least one value if it's being set
-    if (
-      cleanData.paymentMethods !== undefined &&
-      cleanData.paymentMethods.length === 0
-    ) {
-      cleanData.paymentMethods = ["stripe"];
+    if (cleanData.paymentMethods !== undefined && cleanData.paymentMethods.length === 0) {
+      cleanData.paymentMethods = ['stripe'];
     }
 
-    console.log("Clean data for MongoDB:", JSON.stringify(cleanData, null, 2));
+    console.log('Clean data for MongoDB:', JSON.stringify(cleanData, null, 2));
 
     // Special validations for business hours
     if (cleanData.businessHours && cleanData.businessHours.length > 0) {
       for (const hours of cleanData.businessHours) {
         if (hours.isOpen && hours.openTime && hours.closeTime) {
-          const [openHour, openMin] = hours.openTime.split(":").map(Number);
-          const [closeHour, closeMin] = hours.closeTime.split(":").map(Number);
+          const [openHour, openMin] = hours.openTime.split(':').map(Number);
+          const [closeHour, closeMin] = hours.closeTime.split(':').map(Number);
 
           const openMinutes = openHour * 60 + openMin;
           const closeMinutes = closeHour * 60 + closeMin;
@@ -161,11 +150,9 @@ export async function PUT(
           if (openMinutes >= closeMinutes) {
             return NextResponse.json(
               {
-                error: "Validation failed",
+                error: 'Validation failed',
                 details: {
-                  businessHours: [
-                    `${hours.day}: Close time must be after open time`,
-                  ],
+                  businessHours: [`${hours.day}: Close time must be after open time`],
                 },
               },
               { status: 400 },
@@ -188,32 +175,29 @@ export async function PUT(
       {
         new: true,
         runValidators: true,
-        context: "query",
+        context: 'query',
       },
     );
 
     if (!updatedSettings) {
-      return NextResponse.json(
-        { error: "Settings not found" },
-        { status: 404 },
-      );
+      return NextResponse.json({ error: 'Settings not found' }, { status: 404 });
     }
 
     return NextResponse.json({
       success: true,
-      message: "Settings updated successfully",
+      message: 'Settings updated successfully',
       settings: updatedSettings,
       remaining: rateLimit.remaining,
     });
   } catch (error) {
-    console.error("Error updating setting:", error);
+    console.error('Error updating setting:', error);
 
     // Handle validation errors
     if (
-      typeof error === "object" &&
+      typeof error === 'object' &&
       error !== null &&
-      "name" in error &&
-      (error as { name: string }).name === "ValidationError"
+      'name' in error &&
+      (error as { name: string }).name === 'ValidationError'
     ) {
       const validationErrors: Record<string, string> = {};
       for (const [key, value] of Object.entries((error as any).errors)) {
@@ -222,7 +206,7 @@ export async function PUT(
 
       return NextResponse.json(
         {
-          error: "Database validation failed",
+          error: 'Database validation failed',
           details: validationErrors,
         },
         { status: 400 },
@@ -231,23 +215,20 @@ export async function PUT(
 
     // Handle cast errors (invalid ObjectId)
     if (
-      typeof error === "object" &&
+      typeof error === 'object' &&
       error !== null &&
-      "name" in error &&
-      (error as { name: string }).name === "CastError"
+      'name' in error &&
+      (error as { name: string }).name === 'CastError'
     ) {
       return NextResponse.json(
         {
-          error: "Invalid settings ID format",
+          error: 'Invalid settings ID format',
         },
         { status: 400 },
       );
     }
 
-    return NextResponse.json(
-      { error: "Failed to update settings" },
-      { status: 500 },
-    );
+    return NextResponse.json({ error: 'Failed to update settings' }, { status: 500 });
   }
 }
 
@@ -258,8 +239,8 @@ export async function DELETE(
 ) {
   try {
     const session = await getServerSession(authOptions);
-    if (!session || session.user?.role !== "admin") {
-      return NextResponse.json({ error: "Access denied" }, { status: 403 });
+    if (!session || session.user?.role !== 'admin') {
+      return NextResponse.json({ error: 'Access denied' }, { status: 403 });
     }
 
     await connectToDatabase();
@@ -268,37 +249,31 @@ export async function DELETE(
     const deletedSettings = await ShopSettings.findByIdAndDelete(settingId);
 
     if (!deletedSettings) {
-      return NextResponse.json(
-        { error: "Settings not found" },
-        { status: 404 },
-      );
+      return NextResponse.json({ error: 'Settings not found' }, { status: 404 });
     }
 
     return NextResponse.json({
       success: true,
-      message: "Settings deleted successfully",
+      message: 'Settings deleted successfully',
       deletedSettings,
     });
   } catch (error) {
-    console.error("Error deleting setting:", error);
+    console.error('Error deleting setting:', error);
 
     if (
-      typeof error === "object" &&
+      typeof error === 'object' &&
       error !== null &&
-      "name" in error &&
-      (error as { name: string }).name === "CastError"
+      'name' in error &&
+      (error as { name: string }).name === 'CastError'
     ) {
       return NextResponse.json(
         {
-          error: "Invalid settings ID format",
+          error: 'Invalid settings ID format',
         },
         { status: 400 },
       );
     }
 
-    return NextResponse.json(
-      { error: "Failed to delete settings" },
-      { status: 500 },
-    );
+    return NextResponse.json({ error: 'Failed to delete settings' }, { status: 500 });
   }
 }

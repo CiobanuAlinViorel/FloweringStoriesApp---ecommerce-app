@@ -7,93 +7,92 @@ import crypto from 'crypto';
 import nodemailer from 'nodemailer';
 
 export async function POST(request: NextRequest) {
-    try {
-        await connectToDatabase();
+  try {
+    await connectToDatabase();
 
-        const { email } = await request.json();
+    const { email } = await request.json();
 
-        if (!email) {
-            return NextResponse.json(
-                { success: false, message: 'Email is required' },
-                { status: 400 }
-            );
-        }
-
-        // Validare email format
-        const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-        if (!emailRegex.test(email)) {
-            return NextResponse.json(
-                { success: false, message: 'Please enter a valid email address' },
-                { status: 400 }
-            );
-        }
-
-        // Verifică dacă user-ul există
-        const user = await User.findOne({ email: email.toLowerCase() });
-
-        if (!user) {
-            // Nu dezvălui că user-ul nu există (securitate)
-            return NextResponse.json(
-                { success: true, message: 'If an account with that email exists, we sent you a reset link.' },
-                { status: 200 }
-            );
-        }
-
-        // Generează token de reset
-        const resetToken = crypto.randomBytes(32).toString('hex');
-        const resetTokenExpiry = new Date(Date.now() + 60 * 60 * 1000); // 1 oră
-
-        // Salvează token-ul în DB
-        await User.findByIdAndUpdate(user._id, {
-            resetPasswordToken: resetToken,
-            resetPasswordExpires: resetTokenExpiry,
-            updatedAt: new Date()
-        });
-
-        // Trimite email
-        try {
-            await sendResetEmail(email, resetToken);
-        } catch (emailError) {
-            console.error('Email sending failed:', emailError);
-            return NextResponse.json(
-                { success: false, message: 'Failed to send reset email. Please try again.' },
-                { status: 500 }
-            );
-        }
-
-        return NextResponse.json(
-            { success: true, message: 'Password reset email sent successfully' },
-            { status: 200 }
-        );
-
-    } catch (error) {
-        console.error('Forgot password error:', error);
-        return NextResponse.json(
-            { success: false, message: 'An error occurred. Please try again.' },
-            { status: 500 }
-        );
+    if (!email) {
+      return NextResponse.json({ success: false, message: 'Email is required' }, { status: 400 });
     }
+
+    // Validare email format
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!emailRegex.test(email)) {
+      return NextResponse.json(
+        { success: false, message: 'Please enter a valid email address' },
+        { status: 400 },
+      );
+    }
+
+    // Verifică dacă user-ul există
+    const user = await User.findOne({ email: email.toLowerCase() });
+
+    if (!user) {
+      // Nu dezvălui că user-ul nu există (securitate)
+      return NextResponse.json(
+        {
+          success: true,
+          message: 'If an account with that email exists, we sent you a reset link.',
+        },
+        { status: 200 },
+      );
+    }
+
+    // Generează token de reset
+    const resetToken = crypto.randomBytes(32).toString('hex');
+    const resetTokenExpiry = new Date(Date.now() + 60 * 60 * 1000); // 1 oră
+
+    // Salvează token-ul în DB
+    await User.findByIdAndUpdate(user._id, {
+      resetPasswordToken: resetToken,
+      resetPasswordExpires: resetTokenExpiry,
+      updatedAt: new Date(),
+    });
+
+    // Trimite email
+    try {
+      await sendResetEmail(email, resetToken);
+    } catch (emailError) {
+      console.error('Email sending failed:', emailError);
+      return NextResponse.json(
+        { success: false, message: 'Failed to send reset email. Please try again.' },
+        { status: 500 },
+      );
+    }
+
+    return NextResponse.json(
+      { success: true, message: 'Password reset email sent successfully' },
+      { status: 200 },
+    );
+  } catch (error) {
+    console.error('Forgot password error:', error);
+    return NextResponse.json(
+      { success: false, message: 'An error occurred. Please try again.' },
+      { status: 500 },
+    );
+  }
 }
 
 // Funcție pentru trimiterea email-ului
 async function sendResetEmail(email: string, token: string) {
-    const transporter = nodemailer.createTransport({
-        host: process.env.EMAIL_HOST || 'smtp.gmail.com',
-        port: 587,
-        secure: false,
-        auth: {
-            user: process.env.EMAIL_USER,
-            pass: process.env.EMAIL_PASS,
-        },
-    });
+  const transporter = nodemailer.createTransport({
+    host: process.env.EMAIL_HOST || 'smtp.gmail.com',
+    port: 587,
+    secure: false,
+    auth: {
+      user: process.env.EMAIL_USER,
+      pass: process.env.EMAIL_PASS,
+    },
+  });
 
-    const resetUrl = `${getAppUrl()}/reset-password?token=${token}`;
+  const resetUrl = `${getAppUrl()}/reset-password?token=${token}`;
 
-    const mailOptions = {
-        from: process.env.EMAIL_FROM || process.env.EMAIL_USER,
-        to: email,
-        subject: 'Password Reset Request - Flowering Stories',
-        html: `
+  const mailOptions = {
+    from: process.env.EMAIL_FROM || process.env.EMAIL_USER,
+    to: email,
+    subject: 'Password Reset Request - Flowering Stories',
+    html: `
             <!DOCTYPE html>
             <html>
             <head>
@@ -145,7 +144,7 @@ async function sendResetEmail(email: string, token: string) {
             </body>
             </html>
         `,
-        text: `
+    text: `
             Password Reset Request - Flowering Stories
             
             We received a request to reset your password.
@@ -155,8 +154,8 @@ async function sendResetEmail(email: string, token: string) {
             This link will expire in 1 hour.
             
             If you didn't request this password reset, please ignore this email.
-        `
-    };
+        `,
+  };
 
-    await transporter.sendMail(mailOptions);
+  await transporter.sendMail(mailOptions);
 }
