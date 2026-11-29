@@ -35,7 +35,7 @@ export async function POST(req: NextRequest) {
 
     const parsed = flowerProductSchema.safeParse(body);
     if (!parsed.success) {
-        return NextResponse.json({ errors: parsed.error.flatten() }, { status: 400 });
+        return NextResponse.json({ errors: z.flattenError(parsed.error) }, { status: 400 });
     }
 
     const { flower, product } = parsed.data;

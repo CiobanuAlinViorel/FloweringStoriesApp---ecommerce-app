@@ -42,7 +42,7 @@ export async function POST(req: NextRequest) {
     const parsed = bookProductSchema.safeParse(body);
     console.log("Parsed data:", parsed);
     if (!parsed.success) {
-        return NextResponse.json({ errors: parsed.error.flatten() }, { status: 400 });
+        return NextResponse.json({ errors: z.flattenError(parsed.error) }, { status: 400 });
     }
 
     const { book, product } = parsed.data;

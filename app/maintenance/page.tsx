@@ -1,11 +1,12 @@
 // app/maintenance/page.tsx
 import { Metadata } from 'next';
+import { getAppUrl } from '@/lib/env';
 
 // Această pagină nu folosește ShopSettingsContext pentru a evita loop-uri
 // În schimb, fetch-uiește direct datele
 async function getShopSettings() {
     try {
-        const baseUrl = process.env.NEXTAUTH_URL || 'http://localhost:3000';
+        const baseUrl = getAppUrl();
         const response = await fetch(`${baseUrl}/api/shop-settings`, {
             cache: 'no-store'
         });

@@ -1,6 +1,7 @@
 // /app/api/auth/forgot-password/route.ts - VERSIUNEA FINALĂ
 import { NextRequest, NextResponse } from 'next/server';
 import connectToDatabase from '@/lib/mongodb';
+import { getAppUrl } from '@/lib/env';
 import User from '@/lib/models/User';
 import crypto from 'crypto';
 import nodemailer from 'nodemailer';
@@ -86,7 +87,7 @@ async function sendResetEmail(email: string, token: string) {
         },
     });
 
-    const resetUrl = `${process.env.NEXTAUTH_URL}/reset-password?token=${token}`;
+    const resetUrl = `${getAppUrl()}/reset-password?token=${token}`;
 
     const mailOptions = {
         from: process.env.EMAIL_FROM || process.env.EMAIL_USER,

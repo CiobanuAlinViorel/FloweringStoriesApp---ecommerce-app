@@ -1,5 +1,6 @@
 import { Suspense } from 'react';
 import { notFound } from 'next/navigation';
+import { getAppUrl } from '@/lib/env';
 import Image from 'next/image';
 import Link from 'next/link';
 import Header from '@/app/components/Header';
@@ -21,7 +22,7 @@ import {
 // Fetch order data on server - FIXED
 async function getOrder(orderId: string) {
     try {
-        const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || 'http://localhost:3000';
+        const baseUrl = getAppUrl();
         const response = await fetch(`${baseUrl}/api/order/${orderId}`, {
             cache: 'no-store', // Always fetch fresh data for orders
             headers: {

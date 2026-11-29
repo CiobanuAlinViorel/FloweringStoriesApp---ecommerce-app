@@ -6,6 +6,7 @@ import ProductTabs from '@/app/components/ProductTabs';
 import { Star, Calendar, Package, Palette, Book, Ruler, Heart, Info, ShoppingCart, ArrowLeft, Clock, Truck, Shield, Award, User, MessageCircle, ThumbsUp } from 'lucide-react';
 import AddToCartSection from '@/app/components/AddToCartSection'; // sau calea corectă
 import StockStatus from '@/app/components/StockStatus';
+import { getAppUrl } from '@/lib/env';
 
 interface Product {
     _id: string;
@@ -69,7 +70,7 @@ interface StationaryDetails {
 // Server-side data fetching
 async function getProduct(id: string): Promise<Product | null> {
     try {
-        const res = await fetch(`${process.env.NEXT_PUBLIC_BASE_URL || 'http://localhost:3000'}/api/product/${id}`, {
+        const res = await fetch(`${getAppUrl()}/api/product/${id}`, {
             cache: 'no-store'
         });
         if (!res.ok) return null;
@@ -83,7 +84,7 @@ async function getProduct(id: string): Promise<Product | null> {
 
 async function getSimilarProducts(type: string, currentId: string): Promise<Product[]> {
     try {
-        const res = await fetch(`${process.env.NEXT_PUBLIC_BASE_URL || 'http://localhost:3000'}/api/product?type=${type}&limit=4`, {
+        const res = await fetch(`${getAppUrl()}/api/product?type=${type}&limit=4`, {
             cache: 'no-store'
         });
         if (!res.ok) return [];

@@ -11,6 +11,7 @@ import { unstable_cache } from 'next/cache';
 import type { ProductEntry, ShopSettings } from "@/app/types";
 import type { Product as UnifiedProduct } from "@/app/types/product";
 import { Suspense } from "react";
+import { getAppUrl } from "@/lib/env";
 
 // Optimized image component for lazy loading
 const OptimizedImage = ({
@@ -618,7 +619,7 @@ export async function generateMetadata() {
     const settings = await getShopSettings();
 
     return {
-      metadataBase: new URL(process.env.NEXT_PUBLIC_BASE_URL || 'http://localhost:3000'),
+      metadataBase: new URL(getAppUrl()),
       title: settings.seo?.metaTitle || `${settings.shopName} - ${settings.tagline}`,
       description: settings.seo?.metaDescription || settings.description,
       keywords: settings.seo?.keywords?.join(', ') || 'books, stationery, flowers, literary gifts, reading, bookstore',

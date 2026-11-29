@@ -15,7 +15,7 @@
     "moduleResolution": "bundler",
     "resolveJsonModule": true,
     "isolatedModules": true,
-    "jsx": "preserve",
+    "jsx": "react-jsx",
     "incremental": true,
     "noImplicitAny": false,
     "plugins": [
@@ -26,18 +26,20 @@
     "paths": {
       "@/*": [
         "./*"
-      ],
-      "typeRoots": [
-        "./node_modules/@types"
       ]
-    }
+    },
+    "types": [
+      "node",
+      "vitest/globals"
+    ]
   },
   "include": [
     "next-env.d.ts",
     "**/*.ts",
     "**/*.tsx",
     ".next/types/**/*.ts",
-    "lib/validators/customerSchema"
+    "lib/validators/customerSchema",
+    ".next/dev/types/**/*.ts"
   ],
   "exclude": [
     "node_modules"

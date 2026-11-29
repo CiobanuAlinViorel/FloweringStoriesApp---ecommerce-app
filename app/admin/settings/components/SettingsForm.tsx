@@ -4,8 +4,9 @@ import { useShopSettingsStore } from '@/app/stores/SettingsStore';
 import {
     Upload, X, Save, RotateCcw, AlertCircle, CheckCircle, Plus, Trash2,
     Palette, CreditCard, Truck, Clock, Globe, Search, Mail, Phone, MapPin,
-    Facebook, Instagram, Twitter, MessageCircle, Eye, Heart, Bell, Settings
+    MessageCircle, Eye, Heart, Bell, Settings
 } from 'lucide-react';
+import { FaFacebook, FaInstagram, FaXTwitter } from 'react-icons/fa6';
 import {
     validateIconFile,
     validateImageFile,
@@ -759,7 +760,7 @@ const SettingsForm: React.FC<SettingsFormProps> = ({ mode, onSuccess, onCancel }
                             <div className="grid md:grid-cols-2 gap-6">
                                 <div className="space-y-2">
                                     <label className="flex items-center gap-2 text-sm font-medium text-gray-700">
-                                        <Facebook className="w-4 h-4 text-blue-600" />
+                                        <FaFacebook className="w-4 h-4 text-blue-600" />
                                         Facebook
                                     </label>
                                     <input
@@ -775,7 +776,7 @@ const SettingsForm: React.FC<SettingsFormProps> = ({ mode, onSuccess, onCancel }
                                 </div>
                                 <div className="space-y-2">
                                     <label className="flex items-center gap-2 text-sm font-medium text-gray-700">
-                                        <Instagram className="w-4 h-4 text-pink-600" />
+                                        <FaInstagram className="w-4 h-4 text-pink-600" />
                                         Instagram
                                     </label>
                                     <input
@@ -791,7 +792,7 @@ const SettingsForm: React.FC<SettingsFormProps> = ({ mode, onSuccess, onCancel }
                                 </div>
                                 <div className="space-y-2">
                                     <label className="flex items-center gap-2 text-sm font-medium text-gray-700">
-                                        <Twitter className="w-4 h-4 text-blue-400" />
+                                        <FaXTwitter className="w-4 h-4 text-blue-400" />
                                         Twitter
                                     </label>
                                     <input
