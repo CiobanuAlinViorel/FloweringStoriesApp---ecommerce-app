@@ -4,23 +4,27 @@ import Order from '@/lib/models/Order';
 import Product from '@/lib/models/Product';
 import User from '@/lib/models/User';
 import { NextResponse } from 'next/server';
+import { requireAdmin } from '@/lib/server/auth/guards';
+import { handleError } from '@/lib/server/http';
 
 export async function GET() {
-    try {
-        await connectToDatabase();
+  try {
+    await requireAdmin();
 
-        const totalOrders = await Order.countDocuments();
-        const pendingOrders = await Order.countDocuments({ status: 'pending' });
-        const totalProducts = await Product.countDocuments();
-        const totalUsers = await User.countDocuments();
+    await connectToDatabase();
 
-        return NextResponse.json({
-            totalOrders,
-            pendingOrders,
-            totalProducts,
-            totalUsers,
-        });
-    } catch (error) {
-        return NextResponse.json({ error: 'Eroare la obținerea statisticilor' }, { status: 500 });
-    }
+    const totalOrders = await Order.countDocuments();
+    const pendingOrders = await Order.countDocuments({ status: 'pending' });
+    const totalProducts = await Product.countDocuments();
+    const totalUsers = await User.countDocuments();
+
+    return NextResponse.json({
+      totalOrders,
+      pendingOrders,
+      totalProducts,
+      totalUsers,
+    });
+  } catch (error) {
+    return handleError(error, 'GET /api/admin/stats');
+  }
 }

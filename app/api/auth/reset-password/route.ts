@@ -1,110 +1,110 @@
-// /app/api/auth/reset-password/route.ts - VERSIUNEA FINALĂ
+// app/api/auth/reset-password/route.ts
 import { NextRequest, NextResponse } from 'next/server';
 import connectToDatabase from '@/lib/mongodb';
 import User from '@/lib/models/User';
-import bcrypt from 'bcrypt';
+import bcrypt from 'bcryptjs';
+import { handleError } from '@/lib/server/http';
+import mongoose from 'mongoose';
+import { z } from 'zod';
+import { resetTokenSchema } from '@/lib/validators/objectIdSchema';
+import { clientIp, hitRateLimit, tooManyRequests } from '@/lib/server/rateLimit';
+
+const resetBodySchema = z.object({
+  token: resetTokenSchema,
+  password: z
+    .string('Password is required')
+    .min(6, 'Password must be at least 6 characters long')
+    .max(128, 'Password is too long'),
+});
 
 export async function PUT(request: NextRequest) {
-    try {
-        await connectToDatabase();
+  try {
+    const limited = await hitRateLimit('resetPassword', clientIp(request.headers));
+    if (!limited.success) return tooManyRequests(limited);
 
-        const { token, password } = await request.json();
+    await connectToDatabase();
 
-        // Validare input
-        if (!token || !password) {
-            return NextResponse.json(
-                { success: false, message: 'Token and password are required' },
-                { status: 400 }
-            );
-        }
-
-        if (password.length < 6) {
-            return NextResponse.json(
-                { success: false, message: 'Password must be at least 6 characters long' },
-                { status: 400 }
-            );
-        }
-
-        // Găsește user-ul cu token-ul valid și neexpirat
-        const user = await User.findOne({
-            resetPasswordToken: token,
-            resetPasswordExpires: { $gt: new Date() }
-        });
-
-        if (!user) {
-            return NextResponse.json(
-                { success: false, message: 'Invalid or expired reset token' },
-                { status: 400 }
-            );
-        }
-
-        // Hash password-ul nou
-        const hashedPassword = await bcrypt.hash(password, 12);
-
-        // Actualizează password-ul și șterge token-ul
-        await User.findByIdAndUpdate(user._id, {
-            password: hashedPassword,
-            resetPasswordToken: undefined,
-            resetPasswordExpires: undefined,
-            updatedAt: new Date()
-        });
-
-        return NextResponse.json(
-            { success: true, message: 'Password reset successfully' },
-            { status: 200 }
-        );
-
-    } catch (error) {
-        console.error('Reset password error:', error);
-        return NextResponse.json(
-            { success: false, message: 'An error occurred. Please try again.' },
-            { status: 500 }
-        );
+    // Audit SEC-06: `token` must be a 64-char hex string, so a body such as
+    // `{ "token": { "$ne": null } }` is rejected here (and sanitizeFilter would neutralise it).
+    const parsed = resetBodySchema.safeParse(await request.json());
+    if (!parsed.success) {
+      return NextResponse.json(
+        { success: false, message: parsed.error.issues[0]?.message ?? 'Invalid request' },
+        { status: 400 },
+      );
     }
+    const { token, password } = parsed.data;
+
+    const user = await User.findOne({
+      resetPasswordToken: token,
+      resetPasswordExpires: mongoose.trusted({ $gt: new Date() }),
+    });
+
+    if (!user) {
+      return NextResponse.json(
+        { success: false, message: 'Invalid or expired reset token' },
+        { status: 400 },
+      );
+    }
+
+    // Hash password-ul nou
+    const hashedPassword = await bcrypt.hash(password, 12);
+
+    // Actualizează password-ul și șterge token-ul
+    // $unset (not `undefined`, which Mongoose drops) so the token can't be used again.
+    await User.findByIdAndUpdate(user._id, {
+      $set: { password: hashedPassword },
+      $unset: { resetPasswordToken: 1, resetPasswordExpires: 1 },
+    });
+
+    return NextResponse.json(
+      { success: true, message: 'Password reset successfully' },
+      { status: 200 },
+    );
+  } catch (error) {
+    return handleError(error, 'PUT /api/auth/reset-password');
+  }
 }
 
 // BONUS: GET endpoint pentru validarea token-ului (opțional)
 export async function GET(request: NextRequest) {
-    try {
-        await connectToDatabase();
+  try {
+    const limited = await hitRateLimit('resetPassword', clientIp(request.headers));
+    if (!limited.success) return tooManyRequests(limited);
 
-        const { searchParams } = new URL(request.url);
-        const token = searchParams.get('token');
+    await connectToDatabase();
 
-        if (!token) {
-            return NextResponse.json(
-                { success: false, message: 'Token is required' },
-                { status: 400 }
-            );
-        }
-
-        // Verifică dacă token-ul este valid
-        const user = await User.findOne({
-            resetPasswordToken: token,
-            resetPasswordExpires: { $gt: new Date() }
-        });
-
-        if (!user) {
-            return NextResponse.json(
-                { success: false, message: 'Invalid or expired token' },
-                { status: 400 }
-            );
-        }
-
-        return NextResponse.json(
-            {
-                success: true,
-                message: 'Token is valid',
-                email: user.email.substring(0, 3) + '***' // Parțial ascuns pentru securitate
-            },
-            { status: 200 }
-        );
-
-    } catch (error) {
-        console.error('Token validation error:', error);
-        return NextResponse.json(
-            { success: false, message: 'An error occurred' },
-            { status: 500 }
-        );
+    const { searchParams } = new URL(request.url);
+    const parsed = resetTokenSchema.safeParse(searchParams.get('token'));
+    if (!parsed.success) {
+      return NextResponse.json(
+        { success: false, message: 'Invalid or expired token' },
+        { status: 400 },
+      );
     }
+    const token = parsed.data;
+
+    const user = await User.findOne({
+      resetPasswordToken: token,
+      resetPasswordExpires: mongoose.trusted({ $gt: new Date() }),
+    });
+
+    if (!user) {
+      return NextResponse.json(
+        { success: false, message: 'Invalid or expired token' },
+        { status: 400 },
+      );
+    }
+
+    return NextResponse.json(
+      {
+        success: true,
+        message: 'Token is valid',
+        email: user.email.substring(0, 3) + '***', // Parțial ascuns pentru securitate
+      },
+      { status: 200 },
+    );
+  } catch (error) {
+    return handleError(error, 'GET /api/auth/reset-password');
+  }
 }

@@ -1,0 +1,15 @@
+# Build output and generated files
+.next/
+out/
+build/
+coverage/
+playwright-report/
+test-results/
+next-env.d.ts
+*.tsbuildinfo
+
+# Lockfile is managed by pnpm
+pnpm-lock.yaml
+
+# Audit snapshots / generated reports
+docs/baseline/

@@ -7,7 +7,7 @@ const FlowerSchema = new mongoose.Schema({
   lifespan: Number,
   season: String,
   careInstructions: String,
-  expiryDate: Date
+  expiryDate: Date,
 });
 
 export default mongoose.models.Flower || mongoose.model('Flower', FlowerSchema);

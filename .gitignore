@@ -10,12 +10,6 @@
 !.yarn/releases
 !.yarn/versions
 
-
-# Tests and Mocks
-_tests_/
-_mocks_/
-coverage/
-
 # next.js
 /.next/
 /out/
@@ -35,6 +29,13 @@ yarn-error.log*
 
 # env files (can opt-in for committing if needed)
 .env*
+!.env.example
+
+#testing
+coverage/
+playwright-report/
+test-results/
+blob-report/
 
 # vercel
 .vercel
@@ -45,3 +46,6 @@ next-env.d.ts
 
 # Sentry Config File
 .env.sentry-build-plugin
+
+# Lighthouse reports (kept locally only; results are summarised in docs/before-baseline.md)
+docs/baseline/

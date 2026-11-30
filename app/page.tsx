@@ -1,23 +1,48 @@
 // app/page.tsx - Fixed Homepage with proper error handling
-import Image from "next/image";
-import Header from "./components/Header";
-import Footer from "./components/Footer";
-import ProductCardServer from "./components/ProductCardServer";
-import { ArrowRight, BookOpen, ChevronRight, Gift, LucideFlower, Star } from "lucide-react";
-import Link from "next/link";
-import ClientHomepage from "./components/ClientHomePage";
-import connectToDatabase from "@/lib/mongodb";
+import Image, { type ImageProps } from 'next/image';
+import Header from './components/Header';
+import Footer from './components/Footer';
+import ProductCardServer from './components/ProductCardServer';
+import { ArrowRight, BookOpen, ChevronRight, Gift, LucideFlower } from 'lucide-react';
+import Link from 'next/link';
+import ClientHomepage from './components/ClientHomePage';
+import connectToDatabase from '@/lib/mongodb';
 import { unstable_cache } from 'next/cache';
-import type { ProductEntry, ShopSettings } from "@/app/types";
-import type { Product as UnifiedProduct } from "@/app/types/product";
-import { Suspense } from "react";
+import type { ProductEntry, ShopSettings } from '@/app/types';
+import type { Product as UnifiedProduct } from '@/app/types/product';
+import { Suspense } from 'react';
+import { getAppUrl } from '@/lib/env';
+import mongoose from 'mongoose';
+
+type ProductDetails = NonNullable<ProductEntry['details']>;
+
+// A product row from Product.find().populate('refId').lean() (refId may not be populated).
+interface HomeProductRow {
+  _id: { toString(): string };
+  name?: string;
+  description?: string;
+  price?: number;
+  image?: string;
+  stock?: number;
+  type?: string;
+  typeRef?: string;
+  refId?: ProductDetails | mongoose.Types.ObjectId | null;
+  createdAt?: Date;
+  updatedAt?: Date;
+  subcategories?: ProductEntry['subcategories'];
+  reviews?: ProductEntry['reviews'];
+  discount?: number;
+}
+
+const isPopulatedRef = (ref: HomeProductRow['refId']): ref is ProductDetails =>
+  !!ref && !(ref instanceof mongoose.Types.ObjectId);
 
 // Optimized image component for lazy loading
 const OptimizedImage = ({
   src,
   alt,
   priority = false,
-  className = "",
+  className = '',
   sizes,
   ...props
 }: {
@@ -26,8 +51,7 @@ const OptimizedImage = ({
   priority?: boolean;
   className?: string;
   sizes?: string;
-  [key: string]: any;
-}) => (
+} & Omit<ImageProps, 'src' | 'alt' | 'priority' | 'className' | 'sizes'>) => (
   <Image
     src={src}
     alt={alt}
@@ -57,7 +81,11 @@ const ProductCardSkeleton = () => (
 );
 
 // Instagram Grid Lazy Component
-const InstagramGrid = ({ socialMedia, primaryColor, instagramUsername }: {
+const InstagramGrid = ({
+  socialMedia,
+  primaryColor,
+  instagramUsername,
+}: {
   socialMedia?: { instagram?: string };
   primaryColor: string;
   instagramUsername: string;
@@ -66,7 +94,7 @@ const InstagramGrid = ({ socialMedia, primaryColor, instagramUsername }: {
     {Array.from({ length: 6 }, (_, i) => (
       <a
         key={i}
-        href={socialMedia?.instagram || "https://instagram.com"}
+        href={socialMedia?.instagram || 'https://instagram.com'}
         target="_blank"
         rel="noopener noreferrer"
         className="group relative aspect-square overflow-hidden rounded-lg"
@@ -96,10 +124,10 @@ async function ensureModelsRegistered() {
   try {
     // Import all models to ensure they're registered
     const [Product, Book, Stationary, Flower] = await Promise.all([
-      import('@/lib/models/Product').then(m => m.default),
-      import('@/lib/models/Book').then(m => m.default),
-      import('@/lib/models/Stationary').then(m => m.default), // This was missing!
-      import('@/lib/models/Flower').then(m => m.default),
+      import('@/lib/models/Product').then((m) => m.default),
+      import('@/lib/models/Book').then((m) => m.default),
+      import('@/lib/models/Stationary').then((m) => m.default), // This was missing!
+      import('@/lib/models/Flower').then((m) => m.default),
     ]);
 
     return { Product, Book, Stationary, Flower };
@@ -120,20 +148,23 @@ const getFeaturedProducts = unstable_cache(
 
       // Fetch products with better error handling
       const products = await Product.find({
-        stock: { $gt: 0 }
+        stock: mongoose.trusted({ $gt: 0 }),
       })
         .populate({
           path: 'refId',
-          select: '-__v'
+          select: '-__v',
         })
         .sort({ createdAt: -1 })
         .limit(12)
         .lean()
-        .catch((populateError: any) => {
+        .catch((populateError: unknown) => {
           // If populate fails, try without populate
-          console.warn('Populate failed, trying without populate:', populateError.message);
+          console.warn(
+            'Populate failed, trying without populate:',
+            populateError instanceof Error ? populateError.message : populateError,
+          );
           return Product.find({
-            stock: { $gt: 0 }
+            stock: mongoose.trusted({ $gt: 0 }),
           })
             .sort({ createdAt: -1 })
             .limit(12)
@@ -146,31 +177,35 @@ const getFeaturedProducts = unstable_cache(
       }
 
       // Process products with better error handling
-      const productEntries = products.map((product: any) => {
-        try {
-          const entry: ProductEntry = {
-            _id: (product._id as string | { toString(): string }).toString(),
-            name: product.name || 'Unnamed Product',
-            ...(product.description !== undefined ? { Description: product.description } : {}),
-            price: product.price || 0,
-            image: product.image || '/placeholder-product.jpg',
-            stock: product.stock || 0,
-            type: product.type as "book" | "stationary" | "flower",
-            typeRef: product.typeRef as "Book" | "Stationary" | "Flower",
-            refId: product.refId?._id?.toString() || product.refId?.toString() || '',
-            createdAt: product.createdAt?.toISOString() || new Date().toISOString(),
-            updatedAt: product.updatedAt?.toISOString() || new Date().toISOString(),
-            subcategories: product.subcategories || [],
-            reviews: product.reviews || [],
-            discount: product.discount || 0,
-            details: product.refId || null,
-          };
-          return entry;
-        } catch (error) {
-          console.error('Error mapping product:', product._id, error);
-          return null;
-        }
-      }).filter((product): product is ProductEntry => product !== null);
+      const productEntries = (products as unknown as HomeProductRow[])
+        .map((product) => {
+          try {
+            const entry: ProductEntry = {
+              _id: product._id.toString(),
+              name: product.name || 'Unnamed Product',
+              ...(product.description !== undefined ? { Description: product.description } : {}),
+              price: product.price || 0,
+              image: product.image || '/placeholder-product.jpg',
+              stock: product.stock || 0,
+              type: product.type as 'book' | 'stationary' | 'flower',
+              typeRef: product.typeRef as 'Book' | 'Stationary' | 'Flower',
+              refId: isPopulatedRef(product.refId)
+                ? (product.refId._id?.toString() ?? '')
+                : (product.refId?.toString() ?? ''),
+              createdAt: product.createdAt?.toISOString() || new Date().toISOString(),
+              updatedAt: product.updatedAt?.toISOString() || new Date().toISOString(),
+              subcategories: product.subcategories || [],
+              reviews: product.reviews || [],
+              discount: product.discount || 0,
+              details: isPopulatedRef(product.refId) ? product.refId : undefined,
+            };
+            return entry;
+          } catch (error) {
+            console.error('Error mapping product:', product._id, error);
+            return null;
+          }
+        })
+        .filter((product): product is ProductEntry => product !== null);
 
       if (productEntries.length === 0) {
         console.log('No valid product entries created');
@@ -183,7 +218,7 @@ const getFeaturedProducts = unstable_cache(
       try {
         const { getFeaturedProductsBayesian } = await import('@/lib/utils/rating');
         featuredEntries = getFeaturedProductsBayesian(productEntries, 4, 0);
-      } catch (importError) {
+      } catch {
         console.warn('Rating utils not available, using simple selection');
         featuredEntries = productEntries.slice(0, 4);
       }
@@ -192,14 +227,16 @@ const getFeaturedProducts = unstable_cache(
       try {
         const { convertProductEntryToProduct } = await import('@/app/types/product');
 
-        const unifiedProducts = featuredEntries.map(item => {
-          try {
-            return convertProductEntryToProduct(item);
-          } catch (error) {
-            console.error('Error converting product entry:', item._id, error);
-            return null;
-          }
-        }).filter((product): product is UnifiedProduct => product !== null);
+        const unifiedProducts = featuredEntries
+          .map((item) => {
+            try {
+              return convertProductEntryToProduct(item);
+            } catch (error) {
+              console.error('Error converting product entry:', item._id, error);
+              return null;
+            }
+          })
+          .filter((product): product is UnifiedProduct => product !== null);
 
         return unifiedProducts;
       } catch (conversionError) {
@@ -207,7 +244,6 @@ const getFeaturedProducts = unstable_cache(
         // Return empty array rather than crashing
         return [];
       }
-
     } catch (error) {
       console.error('Error in getFeaturedProducts:', error);
       return []; // Return empty array instead of throwing
@@ -216,8 +252,8 @@ const getFeaturedProducts = unstable_cache(
   ['featured-products'],
   {
     revalidate: 3600,
-    tags: ['products', 'featured']
-  }
+    tags: ['products', 'featured'],
+  },
 );
 
 const getShopSettings = unstable_cache(
@@ -227,35 +263,41 @@ const getShopSettings = unstable_cache(
 
       const { default: ShopSettingsModel } = await import('@/lib/models/ShopSettings');
       const settingsRaw = await ShopSettingsModel.findOne().lean();
-      const settings = (settingsRaw && !Array.isArray(settingsRaw)) ? settingsRaw : null;
+      const settings = settingsRaw && !Array.isArray(settingsRaw) ? settingsRaw : null;
+      const settingsMeta = settings as {
+        _id?: { toString(): string };
+        createdAt?: Date;
+        updatedAt?: Date;
+      } | null;
 
       const defaultSettings: ShopSettings = {
-        _id: "default",
-        shopName: "Flowering Stories",
-        tagline: "Where Stories and Blooms Unite",
-        description: "Discover a unique blend of literature and nature in our curated collection of books, stationery, and floral arrangements.",
+        _id: 'default',
+        shopName: 'Flowering Stories',
+        tagline: 'Where Stories and Blooms Unite',
+        description:
+          'Discover a unique blend of literature and nature in our curated collection of books, stationery, and floral arrangements.',
         logo: {},
         colors: {
-          primary: "#9c6b63",
-          secondary: "#c1a5a2",
-          accent: "#f6eeec"
+          primary: '#9c6b63',
+          secondary: '#c1a5a2',
+          accent: '#f6eeec',
         },
-        currency: "EUR",
-        timezone: "Europe/Bucharest",
-        paymentMethods: ["stripe"],
+        currency: 'EUR',
+        timezone: 'Europe/Bucharest',
+        paymentMethods: ['stripe'],
         shippingSettings: {
           freeShippingThreshold: 50,
           defaultShippingCost: 5,
-          enableLocalPickup: true
+          enableLocalPickup: true,
         },
         contact: {
-          email: "contact@floweringstories.com",
+          email: 'contact@floweringstories.com',
           address: {
-            country: "Romania"
-          }
+            country: 'Romania',
+          },
         },
         socialMedia: {
-          instagram: "https://instagram.com/floweringstories"
+          instagram: 'https://instagram.com/floweringstories',
         },
         businessHours: [],
         features: {
@@ -263,104 +305,107 @@ const getShopSettings = unstable_cache(
           enableWishlist: true,
           enableNewsletter: true,
           enableNotifications: true,
-          maintenanceMode: false
+          maintenanceMode: false,
         },
         createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString()
+        updatedAt: new Date().toISOString(),
       };
 
-      return settings ? {
-        ...defaultSettings,
-        ...settings,
-        _id: (settings as any)._id?.toString() || defaultSettings._id,
-        createdAt: (settings as any).createdAt?.toISOString() || defaultSettings.createdAt,
-        updatedAt: (settings as any).updatedAt?.toISOString() || defaultSettings.updatedAt,
-      } : defaultSettings;
-
+      return settings
+        ? {
+            ...defaultSettings,
+            ...settings,
+            _id: settingsMeta?._id?.toString() || defaultSettings._id,
+            createdAt: settingsMeta?.createdAt?.toISOString() || defaultSettings.createdAt,
+            updatedAt: settingsMeta?.updatedAt?.toISOString() || defaultSettings.updatedAt,
+          }
+        : defaultSettings;
     } catch (error) {
       console.error('Error fetching shop settings:', error);
       return {
-        _id: "default",
-        shopName: "Flowering Stories",
-        tagline: "Where Stories and Blooms Unite",
-        description: "Discover a unique blend of literature and nature in our curated collection of books, stationery, and floral arrangements.",
+        _id: 'default',
+        shopName: 'Flowering Stories',
+        tagline: 'Where Stories and Blooms Unite',
+        description:
+          'Discover a unique blend of literature and nature in our curated collection of books, stationery, and floral arrangements.',
         logo: {},
         colors: {
-          primary: "#9c6b63",
-          secondary: "#c1a5a2",
-          accent: "#f6eeec"
+          primary: '#9c6b63',
+          secondary: '#c1a5a2',
+          accent: '#f6eeec',
         },
-        currency: "EUR",
-        timezone: "Europe/Bucharest",
-        paymentMethods: ["stripe"],
+        currency: 'EUR',
+        timezone: 'Europe/Bucharest',
+        paymentMethods: ['stripe'],
         shippingSettings: {
           freeShippingThreshold: 50,
           defaultShippingCost: 5,
-          enableLocalPickup: true
+          enableLocalPickup: true,
         },
         features: {
           enableReviews: true,
           enableWishlist: true,
           enableNewsletter: true,
           enableNotifications: true,
-          maintenanceMode: false
+          maintenanceMode: false,
         },
         businessHours: [],
         createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString()
+        updatedAt: new Date().toISOString(),
       };
     }
   },
   ['shop-settings'],
   {
     revalidate: 7200,
-    tags: ['settings']
-  }
+    tags: ['settings'],
+  },
 );
 
 // Static collections data cu dimensiuni optimizate
 const collections = [
   {
-    img: "/books-category.png",
-    alt: "A cozy reading corner with stacked books, a cup of tea, and warm lighting",
-    title: "Books",
+    img: '/books-category.png',
+    alt: 'A cozy reading corner with stacked books, a cup of tea, and warm lighting',
+    title: 'Books',
     description: "Fiction, Non-fiction, Children's books, and more",
-    link: "/books"
+    link: '/products/books',
   },
   {
-    img: "/stationary-category.jpg",
-    alt: "Elegant stationery set with journals, pens, cards, and bookmarks on a wooden desk",
-    title: "Stationery",
-    description: "Journals, Cards, Bookmarks, and Writing Tools",
-    link: "/products/stationeries"
+    img: '/stationary-category.jpg',
+    alt: 'Elegant stationery set with journals, pens, cards, and bookmarks on a wooden desk',
+    title: 'Stationery',
+    description: 'Journals, Cards, Bookmarks, and Writing Tools',
+    link: '/products/stationery',
   },
   {
-    img: "/flowers-category.jpg",
-    alt: "A bouquet of dried and fresh flowers arranged artistically with a book beside it",
-    title: "Floral Arrangements",
-    description: "Dried Flowers, Bookish Bouquets, and Plant Accessories",
-    link: "/products/flowers"
-  }
+    img: '/flowers-category.jpg',
+    alt: 'A bouquet of dried and fresh flowers arranged artistically with a book beside it',
+    title: 'Floral Arrangements',
+    description: 'Dried Flowers, Bookish Bouquets, and Plant Accessories',
+    link: '/products/flowers',
+  },
 ];
 
 // Server Component pentru homepage
 export default async function HomePage() {
   // Use Promise.allSettled to handle partial failures gracefully
-  const results = await Promise.allSettled([
-    getFeaturedProducts(),
-    getShopSettings()
-  ]);
+  const results = await Promise.allSettled([getFeaturedProducts(), getShopSettings()]);
 
   // Extract results with fallbacks
   const featuredProducts = results[0].status === 'fulfilled' ? results[0].value : [];
-  const settings = results[1].status === 'fulfilled' ? results[1].value : {
-    shopName: "Flowering Stories",
-    tagline: "Where Stories and Blooms Unite",
-    description: "Discover a unique blend of literature and nature in our curated collection of books, stationery, and floral arrangements.",
-    colors: { primary: "#9c6b63", secondary: "#c1a5a2", accent: "#f6eeec" },
-    features: { enableNewsletter: true },
-    socialMedia: { instagram: "https://instagram.com/floweringstories" }
-  } as ShopSettings;
+  const settings =
+    results[1].status === 'fulfilled'
+      ? results[1].value
+      : ({
+          shopName: 'Flowering Stories',
+          tagline: 'Where Stories and Blooms Unite',
+          description:
+            'Discover a unique blend of literature and nature in our curated collection of books, stationery, and floral arrangements.',
+          colors: { primary: '#9c6b63', secondary: '#c1a5a2', accent: '#f6eeec' },
+          features: { enableNewsletter: true },
+          socialMedia: { instagram: 'https://instagram.com/floweringstories' },
+        } as ShopSettings);
 
   // Log results for debugging
   if (results[0].status === 'rejected') {
@@ -379,29 +424,32 @@ export default async function HomePage() {
     description,
     colors: { primary: primaryColor, secondary: secondaryColor, accent: accentColor },
     features: { enableNewsletter },
-    socialMedia
+    socialMedia,
   } = settings;
 
-  const instagramUsername = socialMedia?.instagram ?
-    socialMedia.instagram.split('/').pop() || "FloweringStories" :
-    "FloweringStories";
+  const instagramUsername = socialMedia?.instagram
+    ? socialMedia.instagram.split('/').pop() || 'FloweringStories'
+    : 'FloweringStories';
 
   const features = [
     {
-      title: "Curated Collections",
-      description: "Every book in our collection is hand-selected to inspire, delight, and transport you to new worlds.",
-      icon: <BookOpen className="h-8 w-8" style={{ color: primaryColor }} />
+      title: 'Curated Collections',
+      description:
+        'Every book in our collection is hand-selected to inspire, delight, and transport you to new worlds.',
+      icon: <BookOpen className="h-8 w-8" style={{ color: primaryColor }} />,
     },
     {
-      title: "Floral Companions",
-      description: "Our unique floral arrangements complement your reading experience and bring natural beauty to your space.",
-      icon: <LucideFlower className="h-8 w-8" style={{ color: primaryColor }} />
+      title: 'Floral Companions',
+      description:
+        'Our unique floral arrangements complement your reading experience and bring natural beauty to your space.',
+      icon: <LucideFlower className="h-8 w-8" style={{ color: primaryColor }} />,
     },
     {
-      title: "Perfect Gifting",
-      description: "Thoughtfully crafted gift sets combining literature and floral elements for your special occasions.",
-      icon: <Gift className="h-8 w-8" style={{ color: primaryColor }} />
-    }
+      title: 'Perfect Gifting',
+      description:
+        'Thoughtfully crafted gift sets combining literature and floral elements for your special occasions.',
+      icon: <Gift className="h-8 w-8" style={{ color: primaryColor }} />,
+    },
   ];
 
   return (
@@ -424,7 +472,7 @@ export default async function HomePage() {
             <div
               className="absolute inset-0 bg-gradient-to-r to-transparent opacity-80"
               style={{
-                background: `linear-gradient(to right, ${primaryColor}CC, transparent)`
+                background: `linear-gradient(to right, ${primaryColor}CC, transparent)`,
               }}
             />
           </div>
@@ -435,15 +483,15 @@ export default async function HomePage() {
                 {(tagline ?? '').split(' ').map((word: string, index: number) => {
                   const boldWords = ['Stories', 'Blooms'];
                   return boldWords.includes(word) ? (
-                    <span key={index} className="font-semibold">{word} </span>
+                    <span key={index} className="font-semibold">
+                      {word}{' '}
+                    </span>
                   ) : (
                     <span key={index}>{word} </span>
                   );
                 })}
               </h1>
-              <p className="text-lg md:text-xl opacity-90 mb-8">
-                {description}
-              </p>
+              <p className="text-lg md:text-xl opacity-90 mb-8">{description}</p>
               <div className="flex flex-col sm:flex-row gap-4">
                 <Link
                   href="/products"
@@ -467,7 +515,10 @@ export default async function HomePage() {
         {/* Collections Section - OPTIMIZED */}
         <section className="py-16 max-w-7xl mx-auto px-4 md:px-6">
           <h2 className="text-3xl font-light text-center mb-12 text-neutral-500">
-            Our <span className="font-semibold" style={{ color: primaryColor }}>Collections</span>
+            Our{' '}
+            <span className="font-semibold" style={{ color: primaryColor }}>
+              Collections
+            </span>
           </h2>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
@@ -502,26 +553,27 @@ export default async function HomePage() {
         <section className="py-16 bg-white">
           <div className="max-w-7xl mx-auto px-4 md:px-6">
             <h2 className="text-3xl font-light text-center mb-2 text-neutral-500">
-              Featured <span className="font-semibold" style={{ color: primaryColor }}>Products</span>
+              Featured{' '}
+              <span className="font-semibold" style={{ color: primaryColor }}>
+                Products
+              </span>
             </h2>
             <p className="text-neutral-500 text-center max-w-2xl mx-auto mb-12">
               Our hand-picked selection of literary treasures and botanical delights
             </p>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-              {featuredProducts.length > 0 ? (
-                featuredProducts.map((product: UnifiedProduct, index: number) => (
-                  <Link key={product._id} href={`/products/${product._id}`} className="block">
-                    <ProductCardServer
-                      product={product}
-                      priority={index < 2} // First 2 products get priority loading
-                      sizes="(max-width: 640px) 100vw, (max-width: 768px) 50vw, (max-width: 1024px) 33vw, 25vw"
-                    />
-                  </Link>
-                ))
-              ) : (
-                Array.from({ length: 4 }, (_, i) => <ProductCardSkeleton key={i} />)
-              )}
+              {featuredProducts.length > 0
+                ? featuredProducts.map((product: UnifiedProduct, index: number) => (
+                    <Link key={product._id} href={`/products/${product._id}`} className="block">
+                      <ProductCardServer
+                        product={product}
+                        priority={index < 2} // First 2 products get priority loading
+                        sizes="(max-width: 640px) 100vw, (max-width: 768px) 50vw, (max-width: 1024px) 33vw, 25vw"
+                      />
+                    </Link>
+                  ))
+                : Array.from({ length: 4 }, (_, i) => <ProductCardSkeleton key={i} />)}
             </div>
 
             <div className="text-center mt-10">
@@ -529,7 +581,7 @@ export default async function HomePage() {
                 href="/products"
                 className="inline-flex items-center px-6 py-3 text-white rounded-lg transition hover:opacity-90"
                 style={{
-                  background: `linear-gradient(135deg, ${primaryColor} 0%, ${secondaryColor} 100%)`
+                  background: `linear-gradient(135deg, ${primaryColor} 0%, ${secondaryColor} 100%)`,
                 }}
               >
                 View All Products
@@ -568,7 +620,8 @@ export default async function HomePage() {
                 Join Our <span className="font-semibold">Flowering Community</span>
               </h2>
               <p className="text-white/90 mb-8 max-w-xl mx-auto">
-                Subscribe to our newsletter and be the first to know about new arrivals, special offers, and literary events.
+                Subscribe to our newsletter and be the first to know about new arrivals, special
+                offers, and literary events.
               </p>
 
               <Suspense fallback={<div className="animate-pulse bg-white/20 h-12 rounded"></div>}>
@@ -583,19 +636,27 @@ export default async function HomePage() {
           <section className="py-16 bg-white">
             <div className="max-w-7xl mx-auto px-4 md:px-6 text-neutral-500">
               <h2 className="text-3xl font-light text-center mb-2">
-                Follow Us on <span className="font-semibold" style={{ color: primaryColor }}>Instagram</span>
+                Follow Us on{' '}
+                <span className="font-semibold" style={{ color: primaryColor }}>
+                  Instagram
+                </span>
               </h2>
               <p className="text-neutral-500 text-center max-w-2xl mx-auto mb-12">
                 @{instagramUsername}
               </p>
 
-              <Suspense fallback={
-                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4">
-                  {Array.from({ length: 6 }, (_, i) => (
-                    <div key={i} className="aspect-square bg-gray-200 rounded-lg animate-pulse"></div>
-                  ))}
-                </div>
-              }>
+              <Suspense
+                fallback={
+                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4">
+                    {Array.from({ length: 6 }, (_, i) => (
+                      <div
+                        key={i}
+                        className="aspect-square bg-gray-200 rounded-lg animate-pulse"
+                      ></div>
+                    ))}
+                  </div>
+                }
+              >
                 <InstagramGrid
                   socialMedia={socialMedia}
                   primaryColor={primaryColor}
@@ -618,10 +679,12 @@ export async function generateMetadata() {
     const settings = await getShopSettings();
 
     return {
-      metadataBase: new URL(process.env.NEXT_PUBLIC_BASE_URL || 'http://localhost:3000'),
+      metadataBase: new URL(getAppUrl()),
       title: settings.seo?.metaTitle || `${settings.shopName} - ${settings.tagline}`,
       description: settings.seo?.metaDescription || settings.description,
-      keywords: settings.seo?.keywords?.join(', ') || 'books, stationery, flowers, literary gifts, reading, bookstore',
+      keywords:
+        settings.seo?.keywords?.join(', ') ||
+        'books, stationery, flowers, literary gifts, reading, bookstore',
       openGraph: {
         title: settings.seo?.metaTitle || `${settings.shopName} - ${settings.tagline}`,
         description: settings.seo?.metaDescription || settings.description,
@@ -631,7 +694,7 @@ export async function generateMetadata() {
             width: 1200,
             height: 630,
             alt: settings.shopName,
-          }
+          },
         ],
         type: 'website',
         locale: 'en_US',
@@ -662,7 +725,8 @@ export async function generateMetadata() {
     // Return fallback metadata
     return {
       title: 'Flowering Stories - Where Stories and Blooms Unite',
-      description: 'Discover a unique blend of literature and nature in our curated collection of books, stationery, and floral arrangements.',
+      description:
+        'Discover a unique blend of literature and nature in our curated collection of books, stationery, and floral arrangements.',
     };
   }
 }

@@ -7,7 +7,7 @@ const BookSchema = new mongoose.Schema({
   publisher: String,
   genre: String,
   language: String,
-  publicationDate: Date
+  publicationDate: Date,
 });
 
 export default mongoose.models.Book || mongoose.model('Book', BookSchema);

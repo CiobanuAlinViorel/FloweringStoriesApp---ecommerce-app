@@ -1,180 +1,74 @@
-// SOLUȚIA 1: Funcție helper internă + flag în request
-// /api/payments/create-intent/route.ts
-
-import { NextRequest, NextResponse } from "next/server";
-import Stripe from "stripe";
-import connectToDatabase from "@/lib/mongodb";
-import Order from "@/lib/models/Order";
+// app/api/payments/create-intent/route.ts
+//
+// Starts Stripe Checkout for an order. What Stripe charges is built only from the order saved
+// in the database (prices computed by lib/pricing.ts when the order was placed); nothing the
+// browser sends can change the amount (audit SEC-01, BL-02, BL-08).
+import { NextRequest, NextResponse } from 'next/server';
+import mongoose from 'mongoose';
+import Stripe from 'stripe';
+import { z } from 'zod';
+import { getAppUrl } from '@/lib/env';
+import OrderItem from '@/lib/models/OrderItem';
+import '@/lib/models/Product';
+import { toCents } from '@/lib/pricing';
+import { stripeLinesFor, type SavedOrder, type SavedOrderItem } from '@/lib/server/stripeCheckout';
+import { HttpError, handleError } from '@/lib/server/http';
+import { ORDER_ACCESS_COOKIE, loadOrderForAccess } from '@/lib/server/orderAccess';
+import { clientIp, hitRateLimit, tooManyRequests } from '@/lib/server/rateLimit';
+import { objectIdSchema } from '@/lib/validators/objectIdSchema';
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!, {
-    apiVersion: "2025-05-28.basil"
+  apiVersion: '2026-11-18.endive',
 });
 
-// ✅ Funcție helper pentru logica cu settings
-async function createPaymentSessionWithSettings(req: NextRequest) {
-    await connectToDatabase();
-    const { orderId, lineItems } = await req.json();
+const bodySchema = z.object({ orderId: objectIdSchema });
 
-    if (!orderId || !lineItems) {
-        return NextResponse.json(
-            { error: 'Order ID and line items are required' },
-            { status: 400 }
-        );
+export async function POST(req: NextRequest) {
+  try {
+    const limited = await hitRateLimit('checkout', clientIp(req.headers));
+    if (!limited.success) return tooManyRequests(limited);
+
+    const parsed = bodySchema.safeParse(await req.json());
+    if (!parsed.success) {
+      return NextResponse.json({ error: 'A valid order id is required' }, { status: 400 });
+    }
+    const { orderId } = parsed.data;
+
+    // Owner, admin or a browser with an access grant only (audit SEC-04).
+    const access = await loadOrderForAccess(orderId, req.cookies.get(ORDER_ACCESS_COOKIE)?.value);
+    if (!access) {
+      return NextResponse.json({ error: 'Order not found' }, { status: 404 });
+    }
+    const order = access.order.toObject() as SavedOrder;
+    if (order.payment?.status !== 'processing') {
+      throw new HttpError(409, 'This order is already paid or cancelled');
     }
 
-    const order = await Order.findById(orderId);
-    if (!order) {
-        return NextResponse.json(
-            { error: 'Order not found' },
-            { status: 404 }
-        );
+    const items = await OrderItem.find({ _id: mongoose.trusted({ $in: order.items ?? [] }) })
+      .populate('product', 'name')
+      .lean<SavedOrderItem[]>();
+    const { lines, amountCents } = stripeLinesFor(order, items);
+
+    // New orders must charge exactly their stored total; a mismatch means a bug, not a sale.
+    if (order.subtotalAmount != null && amountCents !== toCents(order.totalAmount ?? 0)) {
+      throw new Error(
+        `Stripe amount ${amountCents} does not match order total ${order.totalAmount} (${orderId})`,
+      );
     }
 
-    // Preia settings pentru shipping logic
-    let shippingSettings = {
-        freeShippingThreshold: 100,
-        defaultShippingCost: 15
-    };
-
-    try {
-        const settingsResponse = await fetch(`${process.env.NEXT_PUBLIC_BASE_URL}/api/admin/settings`);
-        if (settingsResponse.ok) {
-            const settings = await settingsResponse.json();
-            shippingSettings = settings.shippingSettings || shippingSettings;
-        }
-    } catch (error) {
-        console.log('📝 Using default shipping settings');
-    }
-
-    // Calculează shipping
-    let shippingCost = 0;
-    if (order.deliveryMethod === 'courier') {
-        const subtotal = lineItems.reduce((total: number, item: any) => {
-            return total + (item.unitAmount * item.quantity);
-        }, 0);
-
-        shippingCost = subtotal >= shippingSettings.freeShippingThreshold
-            ? 0
-            : shippingSettings.defaultShippingCost;
-    }
-
-    // Construiește line items cu shipping
-    const stripeLineItems = [
-        ...lineItems.map((item: any) => ({
-            price_data: {
-                currency: "eur",
-                product_data: { name: item.name },
-                unit_amount: Math.round(item.unitAmount * 100)
-            },
-            quantity: item.quantity
-        })),
-
-        ...(shippingCost > 0 ? [{
-            price_data: {
-                currency: "eur",
-                product_data: {
-                    name: `Shipping (${shippingCost >= shippingSettings.freeShippingThreshold ? 'Free' : 'Standard'})`
-                },
-                unit_amount: Math.round(shippingCost * 100)
-            },
-            quantity: 1
-        }] : [])
-    ];
-
-    const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || 'http://localhost:3000';
-    const successUrl = `${baseUrl}/success?session_id={CHECKOUT_SESSION_ID}&order=${orderId}`;
-    const cancelUrl = `${baseUrl}/cancel`;
-
+    const baseUrl = getAppUrl();
     const session = await stripe.checkout.sessions.create({
-        payment_method_types: ["card"],
-        line_items: stripeLineItems,
-        mode: "payment",
-        success_url: successUrl,
-        cancel_url: cancelUrl,
-        metadata: {
-            orderId: orderId.toString(),
-            shippingCost: shippingCost.toString()
-        }
+      allowed_payment_method_types: ['card'],
+      line_items: lines,
+      mode: 'payment',
+      // Nothing secret here: Stripe stores this URL. Access comes from the order cookie.
+      success_url: `${baseUrl}/success?session_id={CHECKOUT_SESSION_ID}&order=${orderId}`,
+      cancel_url: `${baseUrl}/cancel`,
+      metadata: { orderId },
     });
 
     return NextResponse.json({ url: session.url });
-}
-
-// ✅ Funcția POST principală cu switching logic
-export async function POST(req: NextRequest) {
-    try {
-        // Verifică dacă client-ul vrea versiunea cu settings
-        const url = new URL(req.url);
-        const useSettings = url.searchParams.get('useSettings') === 'true';
-
-        if (useSettings) {
-            return await createPaymentSessionWithSettings(req);
-        }
-
-        // Logica originală
-        await connectToDatabase();
-        const { orderId, lineItems } = await req.json();
-
-        if (!orderId || !lineItems) {
-            return NextResponse.json(
-                { error: 'Order ID and line items are required' },
-                { status: 400 }
-            );
-        }
-
-        const order = await Order.findById(orderId);
-        if (!order) {
-            return NextResponse.json(
-                { error: 'Order not found' },
-                { status: 404 }
-            );
-        }
-
-        // ... restul logicii originale
-        let shippingCost = 0;
-        if (order.deliveryMethod === 'courier') {
-            const subtotal = lineItems.reduce((total: number, item: any) => {
-                return total + (item.unitAmount * item.quantity);
-            }, 0);
-            shippingCost = subtotal >= 100 ? 0 : 15; // Hardcoded fallback
-        }
-
-        const stripeLineItems = [
-            ...lineItems.map((item: any) => ({
-                price_data: {
-                    currency: "eur",
-                    product_data: { name: item.name },
-                    unit_amount: Math.round(item.unitAmount * 100)
-                },
-                quantity: item.quantity
-            })),
-            ...(shippingCost > 0 ? [{
-                price_data: {
-                    currency: "eur",
-                    product_data: { name: "Shipping Cost" },
-                    unit_amount: Math.round(shippingCost * 100)
-                },
-                quantity: 1
-            }] : [])
-        ];
-
-        const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || 'http://localhost:3000';
-        const session = await stripe.checkout.sessions.create({
-            payment_method_types: ["card"],
-            line_items: stripeLineItems,
-            mode: "payment",
-            success_url: `${baseUrl}/success?session_id={CHECKOUT_SESSION_ID}&order=${orderId}`,
-            cancel_url: `${baseUrl}/cancel`,
-            metadata: { orderId: orderId.toString() }
-        });
-
-        return NextResponse.json({ url: session.url });
-
-    } catch (error) {
-        console.error("❌ Stripe session creation error:", error);
-        return NextResponse.json(
-            { error: "Failed to create payment session" },
-            { status: 500 }
-        );
-    }
+  } catch (error) {
+    return handleError(error, 'POST /api/payments/create-intent');
+  }
 }

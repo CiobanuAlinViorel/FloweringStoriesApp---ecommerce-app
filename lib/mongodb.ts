@@ -1,28 +1,43 @@
-import mongoose from "mongoose";
+import mongoose from 'mongoose';
 
-const MONGODB_URI = process.env.MONGO_URI;
+// Audit SEC-06: any `$`-operator inside a query filter is treated as a literal value unless the
+// code marks it with `mongoose.trusted(...)`. A request body like `{ "token": { "$ne": null } }`
+// can therefore never turn into a query operator. Operators written in our own code are
+// wrapped in `mongoose.trusted()` at the call site.
+mongoose.set('sanitizeFilter', true);
 
-if (!MONGODB_URI) {
-    throw new Error("!Was not defined in .env file the MONGO_URI")
-}
+type MongooseCache = {
+  conn: typeof mongoose | null;
+  promise: Promise<typeof mongoose> | null;
+};
 
-let cached = (global as any).mongoose || { conn: null, promise: null }
+// Reuse the connection across hot reloads / serverless invocations.
+const globalForMongoose = globalThis as typeof globalThis & { mongoose?: MongooseCache };
+const cached: MongooseCache = globalForMongoose.mongoose ?? { conn: null, promise: null };
+globalForMongoose.mongoose = cached;
 
 async function connectToDatabase() {
-    if (cached.com) return cached.conn;
+  if (cached.conn) return cached.conn;
 
-    if (!cached.promise) {
-        cached.promise = mongoose.connect(MONGODB_URI!, {
-            bufferCommands: false
-        }).then((m => {
-            return m
-        }));
+  // Read at call time (not import time) so importing this module never throws.
+  const uri = process.env.MONGO_URI;
+  if (!uri) {
+    throw new Error('MONGO_URI is not defined. Set it in your .env file (see .env.example).');
+  }
 
-    }
+  if (!cached.promise) {
+    cached.promise = mongoose.connect(uri, { bufferCommands: false });
+  }
 
+  try {
     cached.conn = await cached.promise;
-    (global as any).mongoose = cached
-    return cached.conn
+  } catch (error) {
+    // Let the next call retry instead of caching a rejected promise forever.
+    cached.promise = null;
+    throw error;
+  }
+
+  return cached.conn;
 }
 
 export default connectToDatabase;

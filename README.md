@@ -46,7 +46,6 @@ STRIPE_SECRET_KEY=your_stripe_secret_key
 NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY=your_stripe_publishable_key
 SENTRY_DSN=your_sentry_dsn
 
-
 ## Author
 
 Alin-Viorel Ciobanu — [LinkedIn](https://www.linkedin.com/in/alin-viorel-ciobanu-84b06b269/)

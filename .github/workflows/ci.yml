@@ -1,0 +1,127 @@
+# CI for Flowering Stories (feature F6, audit ARC-09).
+# Runs on every pull request and on pushes to main.
+# The "check" job is the one to mark as required in the branch protection rule.
+
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# A newer push to the same branch cancels the run that is still going.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+# Fake values so lib/env.ts validation passes. CI never uses real secrets.
+# MONGO_URI points at the throwaway MongoDB container started by each job.
+env:
+  NODE_ENV: test
+  APP_URL: http://localhost:3000
+  MONGO_URI: mongodb://localhost:27017/flowering-stories-ci
+  NEXTAUTH_SECRET: ci-only-not-a-real-secret
+  STRIPE_SECRET_KEY: sk_test_ci_dummy
+  STRIPE_WEBHOOK_SECRET: whsec_ci_dummy
+  NEXT_TELEMETRY_DISABLED: 1
+
+jobs:
+  check:
+    name: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    services:
+      mongo:
+        image: mongo:8
+        ports:
+          - 27017:27017
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4 # version comes from "packageManager" in package.json
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        id: install
+        run: pnpm install --frozen-lockfile
+
+      # Each check below runs as long as install worked, even if an earlier
+      # check failed, so one CI run shows every problem. The job is still red
+      # if any of them fails.
+      - name: Typecheck
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: pnpm typecheck
+
+      - name: Lint
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: pnpm lint
+
+      - name: Check formatting
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: pnpm format:check
+
+      - name: Unit, integration and component tests
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: pnpm test
+
+      - name: Build
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        # next build sets NODE_ENV=production itself
+        run: pnpm build
+
+  e2e:
+    name: e2e (optional)
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # Optional job (ARC-09): a failure shows up but does not fail the workflow.
+    continue-on-error: true
+
+    services:
+      mongo:
+        image: mongo:8
+        ports:
+          - 27017:27017
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Install Playwright browser
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: Run Playwright tests
+        # playwright.config.ts builds and starts the app itself (webServer)
+        run: pnpm test:e2e
+
+      - name: Upload Playwright report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: playwright-report/
+          retention-days: 7
