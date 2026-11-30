@@ -2,9 +2,13 @@
 import connectToDatabase from '@/lib/mongodb';
 import Order from '@/lib/models/Order';
 import { NextResponse } from 'next/server';
+import { requireAdmin } from '@/lib/server/auth/guards';
+import { handleError } from '@/lib/server/http';
 
 export async function GET() {
   try {
+    await requireAdmin();
+
     await connectToDatabase();
 
     const orders = await Order.find()
@@ -41,16 +45,6 @@ export async function GET() {
 
     return NextResponse.json(transformedOrders);
   } catch (error) {
-    console.error('Error fetching recent orders:', error);
-    return NextResponse.json(
-      {
-        error: 'Failed to fetch recent orders',
-        details:
-          typeof error === 'object' && error !== null && 'message' in error
-            ? (error as { message: string }).message
-            : String(error),
-      },
-      { status: 500 },
-    );
+    return handleError(error, 'GET /api/admin/recent-orders');
   }
 }

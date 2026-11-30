@@ -25,10 +25,11 @@ import {
   CheckCircle,
   Loader2,
 } from 'lucide-react';
+import toast from 'react-hot-toast';
 import { useCartStore } from '@/app/stores/CartStore';
 
 // Import both types for compatibility
-import { ProductEntry } from '@/app/types';
+import { ProductEntry, AnyProductDetails } from '@/app/types';
 import { Product } from '@/app/types/product';
 
 interface ProductCardProps {
@@ -142,20 +143,8 @@ export default function ProductCard({ product, className = '', asLink = false }:
     setIsAddingToCart(true);
 
     try {
-      // Handle both Product and ProductEntry types
-      let productType: string;
-      if ('type' in product && product.type) {
-        productType = product.type;
-      } else if (
-        product &&
-        typeof product === 'object' &&
-        'typeRef' in product &&
-        (product as any).typeRef
-      ) {
-        productType = ((product as any).typeRef as string).toLowerCase();
-      } else {
-        productType = 'product';
-      }
+      // Both Product and ProductEntry carry `type`
+      const productType: string = product.type || 'product';
 
       const result = await addItem({
         id: product._id,
@@ -168,13 +157,12 @@ export default function ProductCard({ product, className = '', asLink = false }:
         maxStock: currentStock,
       });
 
-      if (result.success) {
-        // Update local stock immediately for better UX
-        setCurrentStock((prev) => Math.max(0, prev - 1));
+      if (!result.success) {
+        toast.error(result.message);
       }
     } catch (error) {
       console.error('Error adding to cart:', error);
-      showErrorToast('Failed to add item to cart. Please try again.');
+      toast.error('Failed to add item to cart. Please try again.');
     } finally {
       setIsAddingToCart(false);
     }
@@ -244,7 +232,7 @@ export default function ProductCard({ product, className = '', asLink = false }:
 
   // Get product details with consistent layout for all types
   const getProductDetails = () => {
-    let details: any = null;
+    let details: AnyProductDetails | null = null;
 
     if ('details' in product && product.details) {
       details = product.details;
@@ -285,7 +273,7 @@ export default function ProductCard({ product, className = '', asLink = false }:
                 </div>
                 <div className="flex items-center gap-1">
                   <Calendar size={12} />
-                  <span>{formatDate(details.publicationDate)}</span>
+                  <span>{details.publicationDate ? formatDate(details.publicationDate) : ''}</span>
                 </div>
               </>
             ) : typeRef === 'Stationary' && details.type ? (
@@ -388,7 +376,7 @@ export default function ProductCard({ product, className = '', asLink = false }:
 
   // Get special badges
   const getSpecialBadges = () => {
-    let details: any = null;
+    let details: AnyProductDetails | null = null;
 
     if ('details' in product && product.details) {
       details = product.details;
@@ -421,7 +409,10 @@ export default function ProductCard({ product, className = '', asLink = false }:
         return details.color ? (
           <div
             className="absolute top-3 left-3 px-2 py-1 rounded-full text-xs font-medium text-white"
-            style={{ backgroundColor: details.color?.toLowerCase() || '#gray' }}
+            style={{
+              backgroundColor:
+                typeof details.color === 'string' ? details.color.toLowerCase() : '#gray',
+            }}
           >
             {details.color}
           </div>
@@ -551,22 +542,3 @@ export default function ProductCard({ product, className = '', asLink = false }:
     </div>
   );
 }
-
-// Error toast utility
-const showErrorToast = (message: string) => {
-  const toast = document.createElement('div');
-  toast.className =
-    'fixed top-20 right-4 bg-red-500 text-white px-4 py-2 rounded-lg shadow-lg z-50 transition-all transform translate-x-0';
-  toast.textContent = message;
-
-  document.body.appendChild(toast);
-
-  setTimeout(() => {
-    toast.style.transform = 'translateX(100%)';
-    setTimeout(() => {
-      if (document.body.contains(toast)) {
-        document.body.removeChild(toast);
-      }
-    }, 300);
-  }, 3000);
-};

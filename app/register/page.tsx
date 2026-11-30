@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { FcGoogle } from 'react-icons/fc';
+import { GoogleIcon } from '@/app/components/icons/BrandIcons';
 import { signIn } from 'next-auth/react';
 import { Eye, EyeOff, User, Mail, Loader2 } from 'lucide-react';
 
@@ -63,7 +63,7 @@ export default function RegisterPage() {
         // Success - redirect to login
         router.push('/login?message=Registration successful! Please sign in.');
       }
-    } catch (error) {
+    } catch {
       setError('Something went wrong. Please try again.');
     } finally {
       setLoading(false);
@@ -88,7 +88,7 @@ export default function RegisterPage() {
             onClick={() => signIn('google', { callbackUrl: '/' })}
             className="w-full border border-[#c1a5a2]/30 py-3 rounded-xl flex items-center justify-center gap-3 hover:bg-[#9a6a63]/5 transition-all font-medium text-[#9a6a63] mb-4"
           >
-            <FcGoogle className="text-xl" />
+            <GoogleIcon className="text-xl" />
             Continue with Google
             <span className="ml-auto text-xs bg-green-100 text-green-700 px-2 py-1 rounded-full">
               Auto-fill

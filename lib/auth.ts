@@ -6,7 +6,8 @@ import bcrypt from 'bcryptjs';
 import connectToDatabase from '@/lib/mongodb';
 import User from '@/lib/models/User';
 import type { NextAuthOptions } from 'next-auth';
-import crypto from 'crypto';
+import crypto from 'node:crypto';
+import { verifyCredentials } from '@/lib/server/credentials';
 
 // next-auth v4 reads NEXTAUTH_URL internally; derive it from the single APP_URL.
 // (Validation of APP_URL happens at startup in instrumentation.ts.)
@@ -14,7 +15,7 @@ if (process.env.APP_URL) process.env.NEXTAUTH_URL ??= process.env.APP_URL;
 
 interface TokenWithId {
   id: string;
-  [key: string]: any;
+  [key: string]: unknown;
   role: string;
 }
 
@@ -42,38 +43,10 @@ export const authOptions: NextAuthOptions = {
         email: { label: 'Email', type: 'text' },
         password: { label: 'Password', type: 'password' },
       },
-      async authorize(credentials): Promise<AppUser | null> {
-        if (!credentials?.email || !credentials?.password) {
-          throw new Error('Email and password are required.');
-        }
-
-        await connectToDatabase();
-        const user = (await User.findOne({
-          email: credentials.email,
-        }).lean()) as unknown as {
-          _id: string;
-          email: string;
-          password: string;
-          firstName?: string;
-          lastName?: string;
-          role?: 'user' | 'admin';
-        };
-
-        if (!user || !user.password) {
-          throw new Error('User not found.');
-        }
-
-        const isValid = await bcrypt.compare(credentials.password, user.password);
-        if (!isValid) {
-          throw new Error('Invalid password.');
-        }
-
-        return {
-          id: user._id.toString(),
-          email: user.email,
-          name: `${user.firstName || ''} ${user.lastName || ''}`.trim() || user.email,
-          role: user.role || 'user',
-        };
+      // One generic error for every failure and rate limiting per IP and per account
+      // (audit SEC-10): see lib/server/credentials.ts.
+      async authorize(credentials, req): Promise<AppUser | null> {
+        return verifyCredentials(credentials, req?.headers);
       },
     }),
   ],
@@ -91,12 +64,12 @@ export const authOptions: NextAuthOptions = {
         const existingUser = await User.findOne({ email: user.email });
 
         if (!existingUser) {
-          console.log('🔍 Google Profile Data:', profile);
-
           // ✅ Doar datele de bază de la Google
-          const firstName = (profile as any)?.given_name || user.name?.split(' ')[0] || '';
+          const googleProfile = profile as
+            { given_name?: string; family_name?: string } | undefined;
+          const firstName = googleProfile?.given_name || user.name?.split(' ')[0] || '';
           const lastName =
-            (profile as any)?.family_name || user.name?.split(' ').slice(1).join(' ') || '';
+            googleProfile?.family_name || user.name?.split(' ').slice(1).join(' ') || '';
 
           // Generate random password and hash it
           const randomPassword = crypto.randomBytes(16).toString('hex');
@@ -122,7 +95,7 @@ export const authOptions: NextAuthOptions = {
           console.log('👤 Existing user found, logging in');
 
           // ✅ Migrație pentru utilizatori existenți
-          const updateFields: any = {};
+          const updateFields: Record<string, unknown> = {};
 
           if (existingUser.emailVerified === undefined) {
             updateFields.emailVerified = true;

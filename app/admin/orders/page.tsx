@@ -2,7 +2,6 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { Trash2, Search, Eye, Edit3, Package, User, Mail, RefreshCcw } from 'lucide-react';
 import { useShopSettings } from '@/contexts/ShopSettingsContext';
@@ -40,7 +39,6 @@ const OrdersPage = () => {
   const [sortBy, setSortBy] = useState<string>('newest');
   const [selectedOrders, setSelectedOrders] = useState<string[]>([]);
 
-  const router = useRouter();
   const { settings } = useShopSettings();
   const { formatPrice } = useCurrency();
 
@@ -53,12 +51,9 @@ const OrdersPage = () => {
   // Updated fetchOrders function in your OrdersPage component
   useEffect(() => {
     const fetchOrders = async () => {
-      console.log('🔍 Starting to fetch orders...');
       setLoading(true);
 
       try {
-        console.log('📡 Making request to /api/order');
-
         // Add cache busting and explicit headers
         const res = await fetch('/api/order', {
           method: 'GET',
@@ -72,32 +67,16 @@ const OrdersPage = () => {
           cache: 'no-store',
         });
 
-        console.log('📊 Response status:', res.status);
-        console.log('📊 Response ok:', res.ok);
-        console.log('📊 Response headers:', Object.fromEntries(res.headers.entries()));
-
         if (res.ok) {
           const data = await res.json();
-          console.log('✅ Raw API Response:', data);
-          console.log('✅ Response type:', typeof data);
-          console.log('✅ Is array?', Array.isArray(data));
 
           if (data.success) {
-            console.log('✅ Success flag is true');
-            console.log('✅ Orders data:', data.orders);
-            console.log('✅ Orders is array?', Array.isArray(data.orders));
-            console.log('✅ Orders length:', data.orders?.length);
-
             if (Array.isArray(data.orders)) {
-              console.log('✅ Setting orders:', data.orders);
               setOrders(data.orders);
             } else {
-              console.log('❌ Orders is not an array:', data.orders);
               setOrders([]);
             }
           } else {
-            console.log('❌ Success flag is false or missing');
-            console.log('❌ Full response:', data);
             setOrders([]);
           }
         } else {
@@ -113,7 +92,6 @@ const OrdersPage = () => {
         }
         setOrders([]);
       } finally {
-        console.log('🏁 Fetch completed, setting loading to false');
         setLoading(false);
       }
     };
@@ -122,7 +100,6 @@ const OrdersPage = () => {
   }, []);
 
   const refreshOrders = async () => {
-    console.log('🔄 Manual refresh triggered');
     setLoading(true);
 
     // Force a fresh fetch by adding timestamp
@@ -138,7 +115,6 @@ const OrdersPage = () => {
 
       if (res.ok) {
         const data = await res.json();
-        console.log('🔄 Refresh response:', data);
         if (data.success && Array.isArray(data.orders)) {
           setOrders(data.orders);
         }

@@ -1,14 +1,14 @@
 import Product from '@/lib/models/Product';
 import connectToDatabase from '@/lib/mongodb';
 import { NextRequest, NextResponse } from 'next/server';
+import { handleError } from '@/lib/server/http';
+import { idParam } from '@/lib/server/params';
 
 // api/product/[id]/check-stock/route.ts - Check current stock
 export async function GET(_: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
-    const prms = await params;
+    const productId = await idParam(params);
     await connectToDatabase();
-
-    const productId = prms.id;
 
     const product = await Product.findById(productId, {
       _id: 1,
@@ -34,7 +34,6 @@ export async function GET(_: NextRequest, { params }: { params: Promise<{ id: st
       },
     });
   } catch (error) {
-    console.error('Error checking stock:', error);
-    return NextResponse.json({ success: false, message: 'Internal server error' }, { status: 500 });
+    return handleError(error, 'GET /api/product/[id]/check-stock');
   }
 }

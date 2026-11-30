@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Pencil,
   Trash2,
@@ -14,9 +14,7 @@ import {
   Shield,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
-import dayjs from 'dayjs';
-import relativeTime from 'dayjs/plugin/relativeTime';
-dayjs.extend(relativeTime);
+import { differenceInDays, format, formatDistanceToNow } from 'date-fns';
 import UserFormModal from '../components/UserFormModal';
 import UserDeleteConfirmModal from '../components/DeleteConfirmUserModal';
 
@@ -35,9 +33,14 @@ interface User {
   updatedAt: string;
 }
 
+async function loadUsers(): Promise<User[]> {
+  const res = await fetch('/api/user');
+  if (!res.ok) throw new Error(`GET /api/user failed with ${res.status}`);
+  return res.json();
+}
+
 export default function AdminUsersPage() {
   const [users, setUsers] = useState<User[]>([]);
-  const [filteredUsers, setFilteredUsers] = useState<User[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedUser, setSelectedUser] = useState<User | null>(null);
   const [deleteUser, setDeleteUser] = useState<User | null>(null);
@@ -47,27 +50,43 @@ export default function AdminUsersPage() {
   const [sortBy, setSortBy] = useState<'name' | 'email' | 'created' | 'role'>('created');
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc');
 
+  const onLoadError = (error: unknown) => {
+    console.error('Failed to load users:', error);
+    toast.error('Could not load users');
+  };
+
+  // Reload after a create / edit / delete.
   const fetchUsers = async () => {
     try {
-      const res = await fetch('/api/user');
-      const data = await res.json();
-      setUsers(data);
-      setFilteredUsers(data);
+      setUsers(await loadUsers());
     } catch (error) {
-      console.error('Failed to load users:', error);
-      toast.error('Could not load users');
+      onLoadError(error);
     } finally {
       setLoading(false);
     }
   };
 
+  // Initial load; state is only set once the request finishes.
   useEffect(() => {
-    fetchUsers();
+    let cancelled = false;
+    loadUsers()
+      .then((data) => {
+        if (!cancelled) setUsers(data);
+      })
+      .catch((error) => {
+        if (!cancelled) onLoadError(error);
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
-  // Filter and search functionality
-  useEffect(() => {
-    let filtered = users.filter((user) => {
+  // Search, role filter and sort (derived from the loaded users)
+  const filteredUsers = useMemo(() => {
+    const filtered = users.filter((user) => {
       const matchesSearch =
         searchTerm === '' ||
         user.firstName.toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -99,7 +118,7 @@ export default function AdminUsersPage() {
       return sortOrder === 'asc' ? comparison : -comparison;
     });
 
-    setFilteredUsers(filtered);
+    return filtered;
   }, [users, searchTerm, roleFilter, sortBy, sortOrder]);
 
   const exportToCSV = () => {
@@ -110,8 +129,8 @@ export default function AdminUsersPage() {
         user.email,
         user.role,
         user.genre || '',
-        user.birthDate ? dayjs(user.birthDate).format('YYYY-MM-DD') : '',
-        dayjs(user.createdAt).format('YYYY-MM-DD'),
+        user.birthDate ? format(new Date(user.birthDate), 'yyyy-MM-dd') : '',
+        format(new Date(user.createdAt), 'yyyy-MM-dd'),
       ]),
     ]
       .map((row) => row.join(','))
@@ -121,7 +140,7 @@ export default function AdminUsersPage() {
     const url = window.URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `users-${dayjs().format('YYYY-MM-DD')}.csv`;
+    a.download = `users-${format(new Date(), 'yyyy-MM-dd')}.csv`;
     a.click();
     window.URL.revokeObjectURL(url);
     toast.success('Users exported successfully!');
@@ -145,7 +164,8 @@ export default function AdminUsersPage() {
     total: users.length,
     admins: users.filter((u) => u.role === 'admin').length,
     users: users.filter((u) => u.role === 'user').length,
-    recentUsers: users.filter((u) => dayjs().diff(dayjs(u.createdAt), 'days') <= 7).length,
+    recentUsers: users.filter((u) => differenceInDays(new Date(), new Date(u.createdAt)) <= 7)
+      .length,
   };
 
   return (
@@ -330,7 +350,7 @@ export default function AdminUsersPage() {
                         </span>
                       </td>
                       <td className="p-4 text-gray-600">
-                        {user.birthDate ? dayjs(user.birthDate).format('MMM DD, YYYY') : '—'}
+                        {user.birthDate ? format(new Date(user.birthDate), 'MMM dd, yyyy') : '—'}
                       </td>
                       <td className="p-4">
                         <span
@@ -345,8 +365,10 @@ export default function AdminUsersPage() {
                       </td>
                       <td className="p-4 text-gray-500 text-sm">
                         <div>
-                          <p>{dayjs(user.createdAt).format('MMM DD, YYYY')}</p>
-                          <p className="text-xs text-gray-400">{dayjs(user.createdAt).fromNow()}</p>
+                          <p>{format(new Date(user.createdAt), 'MMM dd, yyyy')}</p>
+                          <p className="text-xs text-gray-400">
+                            {formatDistanceToNow(new Date(user.createdAt), { addSuffix: true })}
+                          </p>
                         </div>
                       </td>
                       <td className="p-4">

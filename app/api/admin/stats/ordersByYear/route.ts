@@ -2,9 +2,13 @@
 import connectToDatabase from '@/lib/mongodb';
 import Order from '@/lib/models/Order';
 import { NextResponse } from 'next/server';
+import { requireAdmin } from '@/lib/server/auth/guards';
+import { handleError } from '@/lib/server/http';
 
 export async function GET() {
   try {
+    await requireAdmin();
+
     await connectToDatabase();
 
     const currentYear = new Date().getFullYear();
@@ -54,6 +58,6 @@ export async function GET() {
 
     return NextResponse.json(data);
   } catch (error) {
-    return NextResponse.json({ error: 'Failed to fetch yearly data' }, { status: 500 });
+    return handleError(error, 'GET /api/admin/stats/ordersByYear');
   }
 }

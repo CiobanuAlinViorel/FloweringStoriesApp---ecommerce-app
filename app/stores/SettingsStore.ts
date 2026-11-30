@@ -1,5 +1,16 @@
 import { create } from 'zustand';
 import { ShopSettings } from '@/app/types';
+import { discardUpload, uploadFile } from '@/lib/cloudinary/upload';
+
+/** Upload progress callbacks (0-100) for the files sent when saving. */
+export interface SaveSettingsOptions {
+  onFaviconProgress?: (percent: number) => void;
+  onLogoProgress?: (percent: number) => void;
+}
+
+const revokeIfBlob = (url: string | null | undefined) => {
+  if (url?.startsWith('blob:')) URL.revokeObjectURL(url);
+};
 
 interface SettingsState {
   settings: ShopSettings;
@@ -30,7 +41,7 @@ interface SettingsState {
   setSEO: (seo: ShopSettings['seo']) => void;
 
   loadSettings: () => Promise<void>;
-  saveSettings: () => Promise<void>;
+  saveSettings: (options?: SaveSettingsOptions) => Promise<void>;
   createSettings: (newSettings: Partial<ShopSettings>) => Promise<void>;
   resetForm: () => void;
   setError: (error: string | null) => void;
@@ -183,13 +194,17 @@ export const useShopSettingsStore = create<SettingsState>((set, get) => ({
   setIsUploading: (uploading) => set({ isUploading: uploading }),
 
   hasUnsavedChanges: () => {
-    const { settings, originalSettings, faviconFile, logoFile } = get();
+    const { settings, originalSettings, faviconFile, logoFile, faviconPreview, logoPreview } =
+      get();
     if (!originalSettings) return false;
 
     return (
       JSON.stringify(settings) !== JSON.stringify(originalSettings) ||
       faviconFile !== null ||
-      logoFile !== null
+      logoFile !== null ||
+      // "Remove" clears the preview without picking a new file
+      (faviconPreview || '') !== (originalSettings.logo?.favicon || '') ||
+      (logoPreview || '') !== (originalSettings.logo?.headerLogo || '')
     );
   },
 
@@ -215,18 +230,32 @@ export const useShopSettingsStore = create<SettingsState>((set, get) => ({
     }
   },
 
-  saveSettings: async () => {
-    const { settings, faviconPreview, logoPreview } = get();
+  // Picked files are only uploaded here, right before the settings are saved. Afterwards the
+  // server removes any favicon / logo the save replaced or removed (lib/server/cloudinary.ts).
+  saveSettings: async (options = {}) => {
+    const { settings, faviconFile, logoFile, faviconPreview, logoPreview } = get();
     set({ isSaving: true, error: null });
 
+    const uploaded: string[] = [];
     try {
+      // A file means "use this new image"; otherwise the preview is the saved URL, or empty
+      // when the admin pressed Remove.
+      let favicon = faviconFile ? '' : faviconPreview || '';
+      let headerLogo = logoFile ? '' : logoPreview || '';
+
+      if (faviconFile || logoFile) set({ isUploading: true });
+      if (faviconFile) {
+        favicon = (await uploadFile(faviconFile, 'favicons', options.onFaviconProgress)).url;
+        uploaded.push(favicon);
+      }
+      if (logoFile) {
+        headerLogo = (await uploadFile(logoFile, 'logos', options.onLogoProgress)).url;
+        uploaded.push(headerLogo);
+      }
+
       const updatedSettings = {
         ...settings,
-        logo: {
-          ...settings.logo,
-          favicon: faviconPreview || settings.logo.favicon,
-          headerLogo: logoPreview || settings.logo.headerLogo,
-        },
+        logo: { ...settings.logo, favicon, headerLogo },
       };
 
       const response = await fetch(`/api/admin/settings/${settings._id || ''}`, {
@@ -241,17 +270,24 @@ export const useShopSettingsStore = create<SettingsState>((set, get) => ({
       }
 
       const savedSettings = await response.json();
+      const saved: ShopSettings = savedSettings.settings || savedSettings;
+      revokeIfBlob(faviconPreview);
+      revokeIfBlob(logoPreview);
       set({
-        settings: savedSettings.settings || savedSettings,
-        originalSettings: savedSettings.settings || savedSettings,
+        settings: saved,
+        originalSettings: saved,
         faviconFile: null,
         logoFile: null,
+        faviconPreview: saved.logo?.favicon || null,
+        logoPreview: saved.logo?.headerLogo || null,
       });
     } catch (error) {
+      // Not saved: files uploaded for this attempt are unused, so remove them again.
+      await Promise.all(uploaded.map((url) => discardUpload(url)));
       set({ error: error instanceof Error ? error.message : 'Failed to save settings' });
       throw error;
     } finally {
-      set({ isSaving: false });
+      set({ isSaving: false, isUploading: false });
     }
   },
 
@@ -290,6 +326,8 @@ export const useShopSettingsStore = create<SettingsState>((set, get) => ({
   resetForm: () => {
     const { originalSettings } = get();
     if (originalSettings) {
+      revokeIfBlob(get().faviconPreview);
+      revokeIfBlob(get().logoPreview);
       set({
         settings: { ...originalSettings },
         faviconFile: null,

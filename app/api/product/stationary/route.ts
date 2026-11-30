@@ -4,8 +4,8 @@ import Product from '@/lib/models/Product';
 import { productSchema, stationarySchema } from '@/lib/validators';
 import { z } from 'zod';
 import Stationary from '@/lib/models/Stationary';
-import { getServerSession } from 'next-auth';
-import { authOptions } from '@/lib/auth';
+import { requireAdmin } from '@/lib/server/auth/guards';
+import { handleError } from '@/lib/server/http';
 
 // combinăm schema: validăm book și product (fără refId!)
 const stnyProductSchema = z.object({
@@ -23,27 +23,23 @@ export async function GET() {
 
     return NextResponse.json(data);
   } catch (error) {
-    console.log(error);
-    return NextResponse.json({ message: 'Error from server' }, { status: 500 });
+    return handleError(error, 'GET /api/product/stationary');
   }
 }
 
 export async function POST(req: NextRequest) {
-  const session = await getServerSession(authOptions);
-  if (!session || (session.user as any).role !== 'admin') {
-    return NextResponse.json({ error: 'Doar adminii pot crea produse' }, { status: 403 });
-  }
-  await connectToDatabase();
-  const body = await req.json();
-
-  const parsed = stnyProductSchema.safeParse(body);
-  if (!parsed.success) {
-    return NextResponse.json({ errors: z.flattenError(parsed.error) }, { status: 400 });
-  }
-
-  const { stationary, product } = parsed.data;
-
   try {
+    await requireAdmin();
+    await connectToDatabase();
+    const body = await req.json();
+
+    const parsed = stnyProductSchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json({ errors: z.flattenError(parsed.error) }, { status: 400 });
+    }
+
+    const { stationary, product } = parsed.data;
+
     const createdStny = await Stationary.create(stationary);
 
     const createdProduct = await Product.create({
@@ -55,7 +51,6 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ createdStny, product: createdProduct }, { status: 201 });
   } catch (error) {
-    console.error('Error in creating the product or stationary', error);
-    return NextResponse.json({ message: 'Server error', error }, { status: 500 });
+    return handleError(error, 'POST /api/product/stationary');
   }
 }

@@ -1,5 +1,6 @@
 'use client';
 import React, { useEffect, useState } from 'react';
+import Image from 'next/image';
 import { useShopSettingsStore } from '@/app/stores/SettingsStore';
 import {
   Upload,
@@ -9,7 +10,6 @@ import {
   AlertCircle,
   CheckCircle,
   Plus,
-  Trash2,
   Palette,
   CreditCard,
   Truck,
@@ -17,21 +17,16 @@ import {
   Globe,
   Search,
   Mail,
-  Phone,
   MapPin,
   MessageCircle,
   Eye,
   Heart,
   Bell,
   Settings,
+  type LucideIcon,
 } from 'lucide-react';
-import { FaFacebook, FaInstagram, FaXTwitter } from 'react-icons/fa6';
-import {
-  validateIconFile,
-  validateImageFile,
-  uploadWithProgress,
-  CloudinaryError,
-} from '@/lib/utils/cloudinary';
+import { FacebookIcon, InstagramIcon, XTwitterIcon } from '@/app/components/icons/BrandIcons';
+import { validateIconFile, validateImageFile } from '@/lib/utils/cloudinary';
 
 interface SettingsFormProps {
   mode: 'edit' | 'create';
@@ -40,9 +35,41 @@ interface SettingsFormProps {
 }
 
 // Helper function to ensure controlled values
-const safeValue = (value: any, defaultValue: string = '') => {
-  return value ?? defaultValue;
-};
+const safeValue = <T,>(value: T | null | undefined, defaultValue: T): T => value ?? defaultValue;
+
+// Module-level so React doesn't recreate them on every render of the form.
+const ProgressBar = ({ progress }: { progress: number }) => (
+  <div className="w-full bg-gray-200 rounded-full h-2 mt-2">
+    <div
+      className="bg-[#9c6b63] h-2 rounded-full transition-all duration-300"
+      style={{ width: `${progress}%` }}
+    />
+  </div>
+);
+
+const TabButton = ({
+  id,
+  label,
+  icon: Icon,
+  active,
+  onSelect,
+}: {
+  id: string;
+  label: string;
+  icon: LucideIcon;
+  active: boolean;
+  onSelect: (id: string) => void;
+}) => (
+  <button
+    onClick={() => onSelect(id)}
+    className={`flex items-center gap-2 px-4 py-2 rounded-lg transition-colors ${
+      active ? 'bg-[#9c6b63] text-white' : 'text-gray-600 hover:bg-gray-100'
+    }`}
+  >
+    <Icon className="w-4 h-4" />
+    {label}
+  </button>
+);
 
 const SettingsForm: React.FC<SettingsFormProps> = ({ mode, onSuccess, onCancel }) => {
   const {
@@ -51,8 +78,6 @@ const SettingsForm: React.FC<SettingsFormProps> = ({ mode, onSuccess, onCancel }
     isSaving,
     isUploading,
     error,
-    faviconFile,
-    logoFile,
     faviconPreview,
     logoPreview,
     setShopName,
@@ -66,7 +91,6 @@ const SettingsForm: React.FC<SettingsFormProps> = ({ mode, onSuccess, onCancel }
     saveSettings,
     resetForm,
     setError,
-    setIsUploading,
   } = useShopSettingsStore();
 
   const [faviconProgress, setFaviconProgress] = useState(0);
@@ -134,11 +158,15 @@ const SettingsForm: React.FC<SettingsFormProps> = ({ mode, onSuccess, onCancel }
     if (mode === 'create') {
       resetForm();
     }
-  }, [mode]); // Eliminăm loadSettings și resetForm din dependencies
+  }, [mode, resetForm]);
 
-  useEffect(() => {
-    // Update local states when settings change - with safe defaults
-    // Dar doar dacă settings chiar s-au schimbat (nu la fiecare render)
+  // When another settings document arrives (load / save), copy it into the local form state.
+  // Done during render rather than in an effect, as React recommends for "reset state when a
+  // prop changes": https://react.dev/learn/you-might-not-need-an-effect
+  const settingsKey = `${settings._id ?? ''}|${settings.shopName ?? ''}`;
+  const [syncedSettingsKey, setSyncedSettingsKey] = useState(settingsKey);
+  if (settingsKey !== syncedSettingsKey) {
+    setSyncedSettingsKey(settingsKey);
     if (settings && Object.keys(settings).length > 0) {
       setLocalColors({
         primary: safeValue(settings.colors?.primary, '#9a6a63'),
@@ -191,7 +219,7 @@ const SettingsForm: React.FC<SettingsFormProps> = ({ mode, onSuccess, onCancel }
         setPaymentMethods(settings.paymentMethods);
       }
     }
-  }, [settings.shopName, settings._id]); // Folosim doar câmpuri specifice ca dependencies
+  }
 
   const businessHours = settings.businessHours || [
     { day: 'monday', isOpen: true, openTime: '09:00', closeTime: '18:00' },
@@ -220,7 +248,11 @@ const SettingsForm: React.FC<SettingsFormProps> = ({ mode, onSuccess, onCancel }
       });
 
       await new Promise((resolve) => setTimeout(resolve, 100));
-      await saveSettings();
+      // Uploads the picked favicon / logo first, then saves.
+      await saveSettings({
+        onFaviconProgress: setFaviconProgress,
+        onLogoProgress: setLogoProgress,
+      });
       setSuccessMessage(`Settings ${mode === 'create' ? 'created' : 'updated'} successfully!`);
       setTimeout(() => {
         onSuccess();
@@ -230,87 +262,57 @@ const SettingsForm: React.FC<SettingsFormProps> = ({ mode, onSuccess, onCancel }
       if (error instanceof Error) {
         setError(error.message);
       }
+    } finally {
+      setFaviconProgress(0);
+      setLogoProgress(0);
     }
   };
 
-  const updateBusinessHours = (index: number, field: string, value: any) => {
+  const updateBusinessHours = (index: number, field: string, value: string | boolean) => {
     const updated = [...businessHours];
     updated[index] = { ...updated[index], [field]: value };
     setBusinessHours(updated);
   };
 
-  const handleFaviconChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  // Picking a file only previews it; it is uploaded when the settings are saved.
+  const pickFile = (
+    e: React.ChangeEvent<HTMLInputElement>,
+    validate: (file: File) => void,
+    current: string | null,
+    setFile: (file: File | null) => void,
+    setPreview: (url: string | null) => void,
+  ) => {
     const file = e.target.files?.[0];
+    e.target.value = ''; // allow picking the same file again after "Remove"
     if (!file) return;
-
     try {
-      validateIconFile(file);
-      setFaviconFile(file);
-      setIsUploading(true);
-      setFaviconProgress(0);
-
-      const localPreview = URL.createObjectURL(file);
-      setFaviconPreview(localPreview);
-
-      const cloudinaryUrl = await uploadWithProgress(
-        file,
-        'favicons',
-        { width: 32, height: 32, crop: 'fill', quality: 'auto' },
-        (progress: number) => setFaviconProgress(progress),
-      );
-
-      setFaviconPreview(cloudinaryUrl);
-      setSuccessMessage('Favicon uploaded successfully!');
+      validate(file);
     } catch (error) {
-      console.error('Favicon upload error:', error);
-      if (error instanceof CloudinaryError || error instanceof Error) {
-        setError(error.message);
-      } else {
-        setError('Failed to upload favicon. Please try again.');
-      }
-      setFaviconFile(null);
-      setFaviconPreview(safeValue(settings.logo?.favicon, ''));
-    } finally {
-      setIsUploading(false);
-      setFaviconProgress(0);
+      setError(error instanceof Error ? error.message : 'Invalid file');
+      return;
     }
+    if (current?.startsWith('blob:')) URL.revokeObjectURL(current);
+    setFile(file);
+    setPreview(URL.createObjectURL(file));
   };
 
-  const handleLogoChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  const handleFaviconChange = (e: React.ChangeEvent<HTMLInputElement>) =>
+    pickFile(e, validateIconFile, faviconPreview, setFaviconFile, setFaviconPreview);
 
-    try {
-      validateImageFile(file);
-      setLogoFile(file);
-      setIsUploading(true);
-      setLogoProgress(0);
+  const handleLogoChange = (e: React.ChangeEvent<HTMLInputElement>) =>
+    pickFile(e, validateImageFile, logoPreview, setLogoFile, setLogoPreview);
 
-      const localPreview = URL.createObjectURL(file);
-      setLogoPreview(localPreview);
+  // "Remove": no file and no preview, which saving stores as "no favicon / logo".
+  const removeFavicon = () => {
+    if (faviconPreview?.startsWith('blob:')) URL.revokeObjectURL(faviconPreview);
+    setFaviconFile(null);
+    setFaviconPreview(null);
+  };
 
-      const cloudinaryUrl = await uploadWithProgress(
-        file,
-        'logos',
-        { width: 300, height: 200, crop: 'fit', quality: 'auto' },
-        (progress) => setLogoProgress(progress),
-      );
-
-      setLogoPreview(cloudinaryUrl);
-      setSuccessMessage('Logo uploaded successfully!');
-    } catch (error) {
-      console.error('Logo upload error:', error);
-      if (error instanceof CloudinaryError || error instanceof Error) {
-        setError(error.message);
-      } else {
-        setError('Failed to upload logo. Please try again.');
-      }
-      setLogoFile(null);
-      setLogoPreview(safeValue(settings.logo?.headerLogo, ''));
-    } finally {
-      setIsUploading(false);
-      setLogoProgress(0);
-    }
+  const removeLogo = () => {
+    if (logoPreview?.startsWith('blob:')) URL.revokeObjectURL(logoPreview);
+    setLogoFile(null);
+    setLogoPreview(null);
   };
 
   const addKeyword = () => {
@@ -339,27 +341,6 @@ const SettingsForm: React.FC<SettingsFormProps> = ({ mode, onSuccess, onCancel }
       setPaymentMethods([...paymentMethods, method as PaymentMethod]);
     }
   };
-
-  const ProgressBar = ({ progress }: { progress: number }) => (
-    <div className="w-full bg-gray-200 rounded-full h-2 mt-2">
-      <div
-        className="bg-[#9c6b63] h-2 rounded-full transition-all duration-300"
-        style={{ width: `${progress}%` }}
-      />
-    </div>
-  );
-
-  const TabButton = ({ id, label, icon: Icon }: { id: string; label: string; icon: any }) => (
-    <button
-      onClick={() => setActiveTab(id)}
-      className={`flex items-center gap-2 px-4 py-2 rounded-lg transition-colors ${
-        activeTab === id ? 'bg-[#9c6b63] text-white' : 'text-gray-600 hover:bg-gray-100'
-      }`}
-    >
-      <Icon className="w-4 h-4" />
-      {label}
-    </button>
-  );
 
   return (
     <div className="max-w-6xl mx-auto p-6 bg-white shadow-lg rounded-lg">
@@ -399,13 +380,55 @@ const SettingsForm: React.FC<SettingsFormProps> = ({ mode, onSuccess, onCancel }
       {/* Navigation Tabs */}
       <div className="mb-8 border-b">
         <nav className="flex space-x-2 overflow-x-auto pb-4">
-          <TabButton id="general" label="General" icon={Settings} />
-          <TabButton id="branding" label="Branding" icon={Palette} />
-          <TabButton id="payment" label="Payment & Shipping" icon={CreditCard} />
-          <TabButton id="contact" label="Contact & Social" icon={Mail} />
-          <TabButton id="hours" label="Business Hours" icon={Clock} />
-          <TabButton id="features" label="Features" icon={Heart} />
-          <TabButton id="seo" label="SEO" icon={Search} />
+          <TabButton
+            id="general"
+            label="General"
+            icon={Settings}
+            active={activeTab === 'general'}
+            onSelect={setActiveTab}
+          />
+          <TabButton
+            id="branding"
+            label="Branding"
+            icon={Palette}
+            active={activeTab === 'branding'}
+            onSelect={setActiveTab}
+          />
+          <TabButton
+            id="payment"
+            label="Payment & Shipping"
+            icon={CreditCard}
+            active={activeTab === 'payment'}
+            onSelect={setActiveTab}
+          />
+          <TabButton
+            id="contact"
+            label="Contact & Social"
+            icon={Mail}
+            active={activeTab === 'contact'}
+            onSelect={setActiveTab}
+          />
+          <TabButton
+            id="hours"
+            label="Business Hours"
+            icon={Clock}
+            active={activeTab === 'hours'}
+            onSelect={setActiveTab}
+          />
+          <TabButton
+            id="features"
+            label="Features"
+            icon={Heart}
+            active={activeTab === 'features'}
+            onSelect={setActiveTab}
+          />
+          <TabButton
+            id="seo"
+            label="SEO"
+            icon={Search}
+            active={activeTab === 'seo'}
+            onSelect={setActiveTab}
+          />
         </nav>
       </div>
 
@@ -488,15 +511,15 @@ const SettingsForm: React.FC<SettingsFormProps> = ({ mode, onSuccess, onCancel }
                 <div className="border-2 border-dashed border-gray-300 rounded-lg p-6 text-center">
                   {faviconPreview ? (
                     <div className="space-y-4">
-                      <img
+                      <Image
                         src={faviconPreview}
                         alt="Favicon preview"
+                        width={64}
+                        height={64}
+                        unoptimized
                         className="w-16 h-16 mx-auto"
                       />
-                      <button
-                        onClick={() => setFaviconPreview(null)}
-                        className="text-red-500 hover:text-red-700"
-                      >
+                      <button onClick={removeFavicon} className="text-red-500 hover:text-red-700">
                         Remove
                       </button>
                     </div>
@@ -526,15 +549,15 @@ const SettingsForm: React.FC<SettingsFormProps> = ({ mode, onSuccess, onCancel }
                 <div className="border-2 border-dashed border-gray-300 rounded-lg p-6 text-center">
                   {logoPreview ? (
                     <div className="space-y-4">
-                      <img
+                      <Image
                         src={logoPreview}
                         alt="Logo preview"
-                        className="max-w-full h-24 mx-auto object-contain"
+                        width={384}
+                        height={96}
+                        unoptimized
+                        className="max-w-full w-auto h-24 mx-auto object-contain"
                       />
-                      <button
-                        onClick={() => setLogoPreview(null)}
-                        className="text-red-500 hover:text-red-700"
-                      >
+                      <button onClick={removeLogo} className="text-red-500 hover:text-red-700">
                         Remove
                       </button>
                     </div>
@@ -677,6 +700,9 @@ const SettingsForm: React.FC<SettingsFormProps> = ({ mode, onSuccess, onCancel }
                   }
                   className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-[#9c6b63] focus:border-[#9c6b63] transition-all"
                 />
+                <p className="text-xs text-gray-500">
+                  Courier delivery is free from this order value (inclusive). 0 = no free delivery.
+                </p>
               </div>
               <div className="space-y-2">
                 <label className="block text-sm font-medium text-gray-700">
@@ -828,7 +854,7 @@ const SettingsForm: React.FC<SettingsFormProps> = ({ mode, onSuccess, onCancel }
               <div className="grid md:grid-cols-2 gap-6">
                 <div className="space-y-2">
                   <label className="flex items-center gap-2 text-sm font-medium text-gray-700">
-                    <FaFacebook className="w-4 h-4 text-blue-600" />
+                    <FacebookIcon className="w-4 h-4 text-blue-600" />
                     Facebook
                   </label>
                   <input
@@ -846,7 +872,7 @@ const SettingsForm: React.FC<SettingsFormProps> = ({ mode, onSuccess, onCancel }
                 </div>
                 <div className="space-y-2">
                   <label className="flex items-center gap-2 text-sm font-medium text-gray-700">
-                    <FaInstagram className="w-4 h-4 text-pink-600" />
+                    <InstagramIcon className="w-4 h-4 text-pink-600" />
                     Instagram
                   </label>
                   <input
@@ -864,7 +890,7 @@ const SettingsForm: React.FC<SettingsFormProps> = ({ mode, onSuccess, onCancel }
                 </div>
                 <div className="space-y-2">
                   <label className="flex items-center gap-2 text-sm font-medium text-gray-700">
-                    <FaXTwitter className="w-4 h-4 text-blue-400" />
+                    <XTwitterIcon className="w-4 h-4 text-blue-400" />
                     Twitter
                   </label>
                   <input

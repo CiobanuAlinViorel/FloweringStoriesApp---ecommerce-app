@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useRef } from 'react';
+import Image from 'next/image';
 import {
   X,
   Loader2,
@@ -11,6 +12,7 @@ import {
   Camera,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { discardUpload, uploadFile } from '@/lib/cloudinary/upload';
 
 interface Props {
   onClose: () => void;
@@ -76,7 +78,7 @@ export default function SubcategoryFormModal({ onClose, onCategoryAdded, initial
   // Form state
   const [name, setName] = useState(initialData?.name || '');
   const [description, setDescription] = useState(initialData?.description || '');
-  const [image, setImage] = useState(initialData?.image || '');
+  const [image] = useState(initialData?.image || ''); // saved image (edit mode)
   const [type, setType] = useState(initialData?.type || 'book');
 
   // New state for local image preview
@@ -174,26 +176,6 @@ export default function SubcategoryFormModal({ onClose, onCategoryAdded, initial
     }
   };
 
-  // Upload image to Cloudinary
-  const uploadImageToCloudinary = async (file: File): Promise<string> => {
-    const formData = new FormData();
-    formData.append('file', file);
-    formData.append('upload_preset', process.env.NEXT_PUBLIC_CLOUDINARY_UPLOAD_PRESET!);
-
-    const res = await fetch(
-      `https://api.cloudinary.com/v1_1/${process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME}/image/upload`,
-      {
-        method: 'POST',
-        body: formData,
-      },
-    );
-
-    if (!res.ok) throw new Error('Upload failed');
-
-    const data = await res.json();
-    return data.secure_url;
-  };
-
   // Form submission with validation and image upload
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -210,12 +192,14 @@ export default function SubcategoryFormModal({ onClose, onCategoryAdded, initial
 
     setLoading(true);
 
+    let uploadedUrl: string | null = null;
     try {
       let finalImageUrl = image; // Use existing image for edit mode
 
-      // Upload new image if one was selected
+      // Upload the newly chosen image now (signed, admin-only upload)
       if (selectedFile) {
-        finalImageUrl = await uploadImageToCloudinary(selectedFile);
+        uploadedUrl = (await uploadFile(selectedFile, 'subcategories')).url;
+        finalImageUrl = uploadedUrl;
       }
 
       const method = isEditMode ? 'PATCH' : 'POST';
@@ -241,6 +225,8 @@ export default function SubcategoryFormModal({ onClose, onCategoryAdded, initial
       onClose();
     } catch (error) {
       console.error('Form submission error:', error);
+      // Not saved, so a just-uploaded image is unused: remove it again.
+      await discardUpload(uploadedUrl);
       showCustomToast(
         'Save Error',
         error instanceof Error ? error.message : 'Error saving category',
@@ -252,13 +238,8 @@ export default function SubcategoryFormModal({ onClose, onCategoryAdded, initial
   };
 
   // Simple close handler (no confirmation)
-  const handleClose = () => {
-    // Clean up preview URL if it exists
-    if (imagePreview && imagePreview.startsWith('blob:')) {
-      URL.revokeObjectURL(imagePreview);
-    }
-    onClose();
-  };
+  // The local preview URL is freed by the effect below when the modal unmounts.
+  const handleClose = onClose;
 
   // Handle escape key to close modal
   useEffect(() => {
@@ -282,16 +263,16 @@ export default function SubcategoryFormModal({ onClose, onCategoryAdded, initial
       window.removeEventListener('keydown', handleEscKey);
       document.removeEventListener('mousedown', handleOutsideClick);
     };
-  }, []);
+  }, [handleClose]);
 
-  // Cleanup preview URL on unmount
+  // Free a local (blob:) preview when it is replaced or the modal closes
   useEffect(() => {
     return () => {
       if (imagePreview && imagePreview.startsWith('blob:')) {
         URL.revokeObjectURL(imagePreview);
       }
     };
-  }, []);
+  }, [imagePreview]);
 
   return (
     <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-4 text-neutral-900">
@@ -381,10 +362,13 @@ export default function SubcategoryFormModal({ onClose, onCategoryAdded, initial
               {imagePreview ? (
                 <div className="relative">
                   <div className="w-full h-52 relative overflow-hidden rounded-lg">
-                    <img
+                    <Image
                       src={imagePreview}
                       alt="Category preview"
-                      className="w-full h-full object-cover object-center transition-transform group-hover:scale-105"
+                      fill
+                      unoptimized
+                      sizes="(max-width: 640px) 100vw, 512px"
+                      className="object-cover object-center transition-transform group-hover:scale-105"
                     />
                     <div className="absolute inset-0 bg-black/0 group-hover:bg-black/20 transition-colors flex items-center justify-center">
                       <div className="bg-white/90 backdrop-blur-sm px-4 py-2 rounded-full text-sm font-semibold shadow-lg transform translate-y-4 group-hover:translate-y-0 opacity-0 group-hover:opacity-100 transition-all duration-200">

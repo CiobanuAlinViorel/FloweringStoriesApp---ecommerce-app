@@ -21,22 +21,6 @@ export function getFeaturedProductsBayesian(products: ProductEntry[], topN = 4, 
   return scoredProducts.sort((a, b) => b.bayesianScore - a.bayesianScore).slice(0, topN);
 }
 
-export function getBestseller(products: ProductEntry[]): ProductEntry {
-  return (
-    products
-      .filter((p) => p.reviews?.length)
-      .sort((a, b) => (b.reviews.length || 0) - (a.reviews.length || 0))[0] || null
-  );
-}
-
-export function getNewestProduct(products: ProductEntry[]): ProductEntry | null {
-  return (
-    products
-      .filter((p) => p.createdAt)
-      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())[0] || null
-  );
-}
-
 export function getAverageRating(product: ProductEntry): number {
   const reviews = product.reviews || [];
   if (reviews.length === 0) return 0;

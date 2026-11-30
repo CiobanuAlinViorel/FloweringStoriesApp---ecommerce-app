@@ -8,7 +8,7 @@ import {
   isStationaryProduct,
   isFlowerProduct,
 } from '@/app/types/product';
-import { getBestseller, getFeaturedProductsBayesian, getNewestProduct } from '@/lib/utils/rating';
+import { getFeaturedProductsBayesian } from '@/lib/utils/rating';
 
 // Filter interfaces
 export interface PriceRange {
@@ -122,8 +122,6 @@ interface ProductStore {
 
   // Getters
   getFeatured: () => Product[];
-  getBestseller: () => Product | null;
-  getNewest: () => Product | null;
 
   // Filter options getters
   getUniqueGenres: () => string[];
@@ -177,7 +175,7 @@ export const useProductStore = create<ProductStore>((set, get) => ({
   initialized: false,
 
   setProducts: (newProducts: Product[]) => {
-    set((state) => ({
+    set(() => ({
       products: newProducts,
       allProducts: newProducts,
       filteredProducts: newProducts,
@@ -240,9 +238,9 @@ export const useProductStore = create<ProductStore>((set, get) => ({
       setTimeout(() => {
         get().applyFilters();
       }, 50);
-    } catch (err: any) {
+    } catch (err) {
       console.error('❌ Error fetching products:', err);
-      set({ error: err.message, loading: false });
+      set({ error: err instanceof Error ? err.message : String(err), loading: false });
     }
   },
 
@@ -518,32 +516,6 @@ export const useProductStore = create<ProductStore>((set, get) => ({
     }
   },
 
-  getBestseller: () => {
-    const { rawProducts } = get();
-    if (!rawProducts.length) return null;
-
-    try {
-      const bestseller = getBestseller(rawProducts);
-      return bestseller ? convertProductEntryToProduct(bestseller) : null;
-    } catch (error) {
-      console.error('Error getting bestseller:', error);
-      return null;
-    }
-  },
-
-  getNewest: () => {
-    const { rawProducts } = get();
-    if (!rawProducts.length) return null;
-
-    try {
-      const newest = getNewestProduct(rawProducts);
-      return newest ? convertProductEntryToProduct(newest) : null;
-    } catch (error) {
-      console.error('Error getting newest product:', error);
-      return null;
-    }
-  },
-
   // Filter options getters with safe error handling
   getUniqueGenres: () => {
     try {
@@ -687,8 +659,8 @@ export const useProductStore = create<ProductStore>((set, get) => ({
       }
 
       return updatedProduct;
-    } catch (err: any) {
-      set({ error: err.message });
+    } catch (err) {
+      set({ error: err instanceof Error ? err.message : String(err) });
       return null;
     }
   },

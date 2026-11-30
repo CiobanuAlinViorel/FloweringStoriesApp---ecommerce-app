@@ -4,7 +4,8 @@ import { signIn } from 'next-auth/react';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import Link from 'next/link';
-import { FcGoogle } from 'react-icons/fc';
+import { GoogleIcon } from '@/app/components/icons/BrandIcons';
+import { SIGN_IN_INVALID, SIGN_IN_RATE_LIMITED } from '@/lib/authMessages';
 
 export default function LoginPage() {
   const router = useRouter();
@@ -25,7 +26,8 @@ export default function LoginPage() {
     });
 
     if (res?.error) {
-      setError('Invalid email or password.');
+      // Only the rate-limit message is passed through; anything else is the generic one.
+      setError(res.error === SIGN_IN_RATE_LIMITED ? SIGN_IN_RATE_LIMITED : SIGN_IN_INVALID);
     } else {
       router.push('/');
     }
@@ -108,13 +110,13 @@ export default function LoginPage() {
           onClick={() => signIn('google', { callbackUrl: '/' })}
           className="w-full border border-[#c1a5a2]/30 py-3 rounded-xl flex items-center justify-center gap-3 hover:bg-[#9a6a63]/5 transition-all font-medium text-[#9a6a63]"
         >
-          <FcGoogle className="text-xl" />
+          <GoogleIcon className="text-xl" />
           Continue with Google
         </button>
 
         <div className="text-center mt-6">
           <p className="text-sm text-[#9a6a63]/70">
-            Don't have an account?{' '}
+            Don&apos;t have an account?{' '}
             <Link
               href="/register"
               className="text-[#9a6a63] font-medium hover:text-[#9a6a63]/80 transition-colors"

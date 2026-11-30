@@ -35,6 +35,31 @@ export interface ProductEntry {
   details?: Book | Stationary | Flower; // Added for API response
 }
 
+/** Any of the three detail shapes; each product type only fills its own fields. */
+export interface AnyProductDetails {
+  // Book
+  author?: string;
+  pages?: number;
+  isbn?: string;
+  publisher?: string;
+  genre?: string;
+  language?: string;
+  publicationDate?: string | Date;
+  // Flower
+  freshness?: number;
+  lifespan?: number;
+  season?: string;
+  careInstructions?: string;
+  expiryDate?: string | Date;
+  // Stationary
+  brand?: string;
+  type?: string;
+  material?: string;
+  dimensions?: { height?: number; width?: number; depth?: number };
+  // Flower (string) or Stationary (list)
+  color?: string | string[];
+}
+
 export interface Book {
   _id?: string;
   author: string;

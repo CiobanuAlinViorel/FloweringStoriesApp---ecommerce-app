@@ -1,9 +1,9 @@
 // app/page.tsx - Fixed Homepage with proper error handling
-import Image from 'next/image';
+import Image, { type ImageProps } from 'next/image';
 import Header from './components/Header';
 import Footer from './components/Footer';
 import ProductCardServer from './components/ProductCardServer';
-import { ArrowRight, BookOpen, ChevronRight, Gift, LucideFlower, Star } from 'lucide-react';
+import { ArrowRight, BookOpen, ChevronRight, Gift, LucideFlower } from 'lucide-react';
 import Link from 'next/link';
 import ClientHomepage from './components/ClientHomePage';
 import connectToDatabase from '@/lib/mongodb';
@@ -12,6 +12,30 @@ import type { ProductEntry, ShopSettings } from '@/app/types';
 import type { Product as UnifiedProduct } from '@/app/types/product';
 import { Suspense } from 'react';
 import { getAppUrl } from '@/lib/env';
+import mongoose from 'mongoose';
+
+type ProductDetails = NonNullable<ProductEntry['details']>;
+
+// A product row from Product.find().populate('refId').lean() (refId may not be populated).
+interface HomeProductRow {
+  _id: { toString(): string };
+  name?: string;
+  description?: string;
+  price?: number;
+  image?: string;
+  stock?: number;
+  type?: string;
+  typeRef?: string;
+  refId?: ProductDetails | mongoose.Types.ObjectId | null;
+  createdAt?: Date;
+  updatedAt?: Date;
+  subcategories?: ProductEntry['subcategories'];
+  reviews?: ProductEntry['reviews'];
+  discount?: number;
+}
+
+const isPopulatedRef = (ref: HomeProductRow['refId']): ref is ProductDetails =>
+  !!ref && !(ref instanceof mongoose.Types.ObjectId);
 
 // Optimized image component for lazy loading
 const OptimizedImage = ({
@@ -27,8 +51,7 @@ const OptimizedImage = ({
   priority?: boolean;
   className?: string;
   sizes?: string;
-  [key: string]: any;
-}) => (
+} & Omit<ImageProps, 'src' | 'alt' | 'priority' | 'className' | 'sizes'>) => (
   <Image
     src={src}
     alt={alt}
@@ -125,7 +148,7 @@ const getFeaturedProducts = unstable_cache(
 
       // Fetch products with better error handling
       const products = await Product.find({
-        stock: { $gt: 0 },
+        stock: mongoose.trusted({ $gt: 0 }),
       })
         .populate({
           path: 'refId',
@@ -134,11 +157,14 @@ const getFeaturedProducts = unstable_cache(
         .sort({ createdAt: -1 })
         .limit(12)
         .lean()
-        .catch((populateError: any) => {
+        .catch((populateError: unknown) => {
           // If populate fails, try without populate
-          console.warn('Populate failed, trying without populate:', populateError.message);
+          console.warn(
+            'Populate failed, trying without populate:',
+            populateError instanceof Error ? populateError.message : populateError,
+          );
           return Product.find({
-            stock: { $gt: 0 },
+            stock: mongoose.trusted({ $gt: 0 }),
           })
             .sort({ createdAt: -1 })
             .limit(12)
@@ -151,11 +177,11 @@ const getFeaturedProducts = unstable_cache(
       }
 
       // Process products with better error handling
-      const productEntries = products
-        .map((product: any) => {
+      const productEntries = (products as unknown as HomeProductRow[])
+        .map((product) => {
           try {
             const entry: ProductEntry = {
-              _id: (product._id as string | { toString(): string }).toString(),
+              _id: product._id.toString(),
               name: product.name || 'Unnamed Product',
               ...(product.description !== undefined ? { Description: product.description } : {}),
               price: product.price || 0,
@@ -163,13 +189,15 @@ const getFeaturedProducts = unstable_cache(
               stock: product.stock || 0,
               type: product.type as 'book' | 'stationary' | 'flower',
               typeRef: product.typeRef as 'Book' | 'Stationary' | 'Flower',
-              refId: product.refId?._id?.toString() || product.refId?.toString() || '',
+              refId: isPopulatedRef(product.refId)
+                ? (product.refId._id?.toString() ?? '')
+                : (product.refId?.toString() ?? ''),
               createdAt: product.createdAt?.toISOString() || new Date().toISOString(),
               updatedAt: product.updatedAt?.toISOString() || new Date().toISOString(),
               subcategories: product.subcategories || [],
               reviews: product.reviews || [],
               discount: product.discount || 0,
-              details: product.refId || null,
+              details: isPopulatedRef(product.refId) ? product.refId : undefined,
             };
             return entry;
           } catch (error) {
@@ -190,7 +218,7 @@ const getFeaturedProducts = unstable_cache(
       try {
         const { getFeaturedProductsBayesian } = await import('@/lib/utils/rating');
         featuredEntries = getFeaturedProductsBayesian(productEntries, 4, 0);
-      } catch (importError) {
+      } catch {
         console.warn('Rating utils not available, using simple selection');
         featuredEntries = productEntries.slice(0, 4);
       }
@@ -236,6 +264,11 @@ const getShopSettings = unstable_cache(
       const { default: ShopSettingsModel } = await import('@/lib/models/ShopSettings');
       const settingsRaw = await ShopSettingsModel.findOne().lean();
       const settings = settingsRaw && !Array.isArray(settingsRaw) ? settingsRaw : null;
+      const settingsMeta = settings as {
+        _id?: { toString(): string };
+        createdAt?: Date;
+        updatedAt?: Date;
+      } | null;
 
       const defaultSettings: ShopSettings = {
         _id: 'default',
@@ -282,9 +315,9 @@ const getShopSettings = unstable_cache(
         ? {
             ...defaultSettings,
             ...settings,
-            _id: (settings as any)._id?.toString() || defaultSettings._id,
-            createdAt: (settings as any).createdAt?.toISOString() || defaultSettings.createdAt,
-            updatedAt: (settings as any).updatedAt?.toISOString() || defaultSettings.updatedAt,
+            _id: settingsMeta?._id?.toString() || defaultSettings._id,
+            createdAt: settingsMeta?.createdAt?.toISOString() || defaultSettings.createdAt,
+            updatedAt: settingsMeta?.updatedAt?.toISOString() || defaultSettings.updatedAt,
           }
         : defaultSettings;
     } catch (error) {
@@ -336,14 +369,14 @@ const collections = [
     alt: 'A cozy reading corner with stacked books, a cup of tea, and warm lighting',
     title: 'Books',
     description: "Fiction, Non-fiction, Children's books, and more",
-    link: '/books',
+    link: '/products/books',
   },
   {
     img: '/stationary-category.jpg',
     alt: 'Elegant stationery set with journals, pens, cards, and bookmarks on a wooden desk',
     title: 'Stationery',
     description: 'Journals, Cards, Bookmarks, and Writing Tools',
-    link: '/products/stationeries',
+    link: '/products/stationery',
   },
   {
     img: '/flowers-category.jpg',

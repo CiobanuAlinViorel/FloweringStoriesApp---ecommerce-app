@@ -2,7 +2,14 @@
 
 import { create } from 'zustand';
 
-import { showToast } from '../hooks/useUserCart';
+import toast from 'react-hot-toast';
+import {
+  DEFAULT_PRICING_SETTINGS,
+  calculateTotals,
+  fromCents,
+  toCents,
+  type PricingItem,
+} from '@/lib/pricing';
 
 export interface CartItem {
   id: string;
@@ -36,10 +43,8 @@ interface CartStore {
   loadUserCart: (userId: string | null) => void;
   saveUserCart: () => void;
 
-  // Stock management
-  updateProductStock: (productId: string, newStock: number) => Promise<boolean>;
-  reserveStock: (productId: string, quantity: number) => Promise<boolean>;
-  releaseStock: (productId: string, quantity: number) => Promise<boolean>;
+  // Stock: the cart only mirrors server stock, it never changes it (audit SEC-03 / BL-01).
+  // Stock is taken when the order is placed (POST /api/order).
   syncStockWithServer: () => Promise<void>;
 
   // Getters
@@ -81,6 +86,18 @@ const saveUserCartToStorage = (userId: string | null, items: CartItem[]) => {
     console.error('Error saving user cart:', error);
   }
 };
+
+/** Cart lines as pricing input (cents). */
+export const cartPricingItems = (items: CartItem[]): PricingItem[] =>
+  items.map((item) => ({
+    unitPriceCents: toCents(item.price),
+    discountPercent: Math.min(100, Math.max(0, item.discount || 0)),
+    quantity: item.quantity,
+  }));
+
+// Subtotal / discount only (delivery is decided at checkout with the shop settings).
+const cartTotals = (items: CartItem[]) =>
+  calculateTotals(cartPricingItems(items), DEFAULT_PRICING_SETTINGS, 'courier');
 
 export const useCartStore = create<CartStore>()((set, get) => ({
   items: [],
@@ -124,175 +141,87 @@ export const useCartStore = create<CartStore>()((set, get) => ({
     saveUserCartToStorage(currentUserId, items);
   },
 
-  // Enhanced addItem with user-specific storage
+  // The cart is local intent only: adding, removing and changing quantities never touches
+  // server stock. `stock`/`maxStock` mirror the available server stock.
   addItem: async (product) => {
     try {
       set({ isUpdatingStock: true });
 
       const items = get().items;
       const existingItem = items.find((item) => item.id === product.id);
+      const available = product.stock;
 
       if (existingItem) {
         const newQuantity = existingItem.quantity + 1;
-        if (newQuantity <= product.maxStock) {
-          const stockReserved = await get().reserveStock(product.id, 1);
-
-          if (stockReserved) {
-            const newItems = items.map((item) =>
-              item.id === product.id
-                ? { ...item, quantity: newQuantity, stock: item.stock - 1 }
-                : item,
-            );
-
-            set({ items: newItems });
-            get().saveUserCart(); // Salvează specific pentru user
-
-            showToast(`${product.name} quantity updated!`, 'success');
-            return { success: true, message: 'Product quantity updated!' };
-          } else {
-            return { success: false, message: 'Failed to reserve stock. Please try again.' };
-          }
-        } else {
+        if (newQuantity > available) {
           return { success: false, message: 'Not enough stock available!' };
         }
-      } else {
-        if (product.stock > 0) {
-          const stockReserved = await get().reserveStock(product.id, 1);
-
-          if (stockReserved) {
-            const newItems = [
-              ...items,
-              {
-                ...product,
-                quantity: 1,
-                stock: product.stock - 1,
-                maxStock: product.stock - 1,
-              },
-            ];
-
-            set({ items: newItems });
-            get().saveUserCart(); // Salvează specific pentru user
-
-            showToast(`${product.name} added to cart!`, 'success');
-            return { success: true, message: 'Product added to cart!' };
-          } else {
-            return { success: false, message: 'Failed to reserve stock. Please try again.' };
-          }
-        } else {
-          return { success: false, message: 'Product out of stock!' };
-        }
+        set({
+          items: items.map((item) =>
+            item.id === product.id
+              ? { ...item, quantity: newQuantity, stock: available, maxStock: available }
+              : item,
+          ),
+        });
+        get().saveUserCart();
+        toast.success(`${product.name} quantity updated!`);
+        return { success: true, message: 'Product quantity updated!' };
       }
-    } catch (error) {
-      console.error('Error adding item to cart:', error);
-      return { success: false, message: 'An error occurred. Please try again.' };
+
+      if (available <= 0) {
+        return { success: false, message: 'Product out of stock!' };
+      }
+      set({
+        items: [...items, { ...product, quantity: 1, stock: available, maxStock: available }],
+      });
+      get().saveUserCart();
+      toast.success(`${product.name} added to cart!`);
+      return { success: true, message: 'Product added to cart!' };
     } finally {
       set({ isUpdatingStock: false });
     }
   },
 
   removeItem: async (id) => {
-    try {
-      set({ isUpdatingStock: true });
+    const item = get().getItemById(id);
+    if (!item) return;
 
-      const item = get().getItemById(id);
-      if (item) {
-        await get().releaseStock(item.id, item.quantity);
-
-        const newItems = get().items.filter((item) => item.id !== id);
-        set({ items: newItems });
-        get().saveUserCart(); // Salvează specific pentru user
-
-        showToast(`${item.name} removed from cart`, 'info');
-      }
-    } catch (error) {
-      console.error('Error removing item from cart:', error);
-      showToast('Failed to remove item. Please try again.', 'error');
-    } finally {
-      set({ isUpdatingStock: false });
-    }
+    set({ items: get().items.filter((cartItem) => cartItem.id !== id) });
+    get().saveUserCart();
+    toast(`${item.name} removed from cart`);
   },
 
   updateQuantity: async (id, quantity) => {
-    try {
-      set({ isUpdatingStock: true });
-
-      if (quantity <= 0) {
-        await get().removeItem(id);
-        return { success: true };
-      }
-
-      const item = get().getItemById(id);
-      if (!item) {
-        return { success: false, message: 'Item not found in cart' };
-      }
-
-      const quantityDiff = quantity - item.quantity;
-
-      if (quantityDiff > 0) {
-        if (quantity <= item.maxStock) {
-          const stockReserved = await get().reserveStock(id, quantityDiff);
-
-          if (stockReserved) {
-            const newItems = get().items.map((cartItem) =>
-              cartItem.id === id
-                ? { ...cartItem, quantity, stock: cartItem.stock - quantityDiff }
-                : cartItem,
-            );
-
-            set({ items: newItems });
-            get().saveUserCart(); // Salvează specific pentru user
-            return { success: true };
-          } else {
-            return { success: false, message: 'Not enough stock available!' };
-          }
-        } else {
-          return { success: false, message: 'Not enough stock available!' };
-        }
-      } else {
-        await get().releaseStock(id, Math.abs(quantityDiff));
-
-        const newItems = get().items.map((cartItem) =>
-          cartItem.id === id
-            ? { ...cartItem, quantity, stock: cartItem.stock + Math.abs(quantityDiff) }
-            : cartItem,
-        );
-
-        set({ items: newItems });
-        get().saveUserCart(); // Salvează specific pentru user
-        return { success: true };
-      }
-    } catch (error) {
-      console.error('Error updating quantity:', error);
-      return { success: false, message: 'Failed to update quantity. Please try again.' };
-    } finally {
-      set({ isUpdatingStock: false });
+    if (quantity <= 0) {
+      await get().removeItem(id);
+      return { success: true };
     }
+
+    const item = get().getItemById(id);
+    if (!item) {
+      return { success: false, message: 'Item not found in cart' };
+    }
+    if (quantity > item.maxStock) {
+      return { success: false, message: 'Not enough stock available!' };
+    }
+
+    set({
+      items: get().items.map((cartItem) =>
+        cartItem.id === id ? { ...cartItem, quantity } : cartItem,
+      ),
+    });
+    get().saveUserCart();
+    return { success: true };
   },
 
   clearCart: async (isPurchase: boolean = false) => {
-    try {
-      set({ isUpdatingStock: true });
-
-      const items = get().items;
-
-      if (!isPurchase) {
-        for (const item of items) {
-          await get().releaseStock(item.id, item.quantity);
-        }
-        showToast('Cart cleared', 'info');
-      } else {
-        showToast('Order completed!', 'success');
-      }
-
-      set({ items: [] });
-      get().saveUserCart(); // Salvează cart-ul gol specific pentru user
-    } catch (error) {
-      if (!isPurchase) {
-        showToast('Failed to clear cart. Please try again.', 'error');
-      }
-    } finally {
-      set({ isUpdatingStock: false });
+    if (isPurchase) {
+      toast.success('Order completed!');
+    } else {
+      toast('Cart cleared');
     }
+    set({ items: [] });
+    get().saveUserCart();
   },
 
   toggleCart: () => {
@@ -305,79 +234,6 @@ export const useCartStore = create<CartStore>()((set, get) => ({
 
   openCart: () => {
     set({ isOpen: true });
-  },
-
-  // Stock management functions (rămân la fel)
-  updateProductStock: async (productId: string, newStock: number) => {
-    try {
-      const response = await fetch(`/api/product/${productId}/stock`, {
-        method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ stock: newStock }),
-      });
-
-      if (response.ok) {
-        const newItems = get().items.map((item) =>
-          item.id === productId
-            ? { ...item, stock: newStock, maxStock: newStock + item.quantity }
-            : item,
-        );
-
-        set({ items: newItems });
-        get().saveUserCart();
-        return true;
-      }
-      return false;
-    } catch (error) {
-      console.error('Error updating product stock:', error);
-      return false;
-    }
-  },
-
-  reserveStock: async (productId: string, quantity: number) => {
-    try {
-      const response = await fetch(`/api/product/${productId}/reserve-stock`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ quantity }),
-      });
-
-      const data = await response.json();
-
-      if (response.ok && data.success) {
-        return true;
-      }
-
-      if (data.message) {
-        showToast(data.message, 'error');
-      }
-      return false;
-    } catch (error) {
-      console.error('Error reserving stock:', error);
-      return false;
-    }
-  },
-
-  releaseStock: async (productId: string, quantity: number) => {
-    try {
-      const response = await fetch(`/api/product/${productId}/release-stock`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ quantity }),
-      });
-
-      const data = await response.json();
-      return response.ok && data.success;
-    } catch (error) {
-      console.error('Error releasing stock:', error);
-      return false;
-    }
   },
 
   syncStockWithServer: async () => {
@@ -399,12 +255,14 @@ export const useCartStore = create<CartStore>()((set, get) => ({
         const { products } = await response.json();
 
         const newItems = get().items.map((item) => {
-          const serverProduct = products.find((p: any) => p._id === item.id);
+          const serverProduct = (products as { _id: string; stock: number }[]).find(
+            (p) => p._id === item.id,
+          );
           if (serverProduct) {
             return {
               ...item,
               stock: serverProduct.stock,
-              maxStock: serverProduct.stock + item.quantity,
+              maxStock: serverProduct.stock,
             };
           }
           return item;
@@ -423,44 +281,27 @@ export const useCartStore = create<CartStore>()((set, get) => ({
     return get().items.reduce((total, item) => total + item.quantity, 0);
   },
 
-  getTotalPrice: () => {
-    return get().items.reduce((total, item) => {
-      const itemPrice = item.discount > 0 ? item.price * (1 - item.discount / 100) : item.price;
-      return total + itemPrice * item.quantity;
-    }, 0);
+  // Totals come from lib/pricing.ts (integer cents, same rounding as the server and Stripe)
+  // and are returned in euros for display.
+  getTotalPrice: () => fromCents(cartTotals(get().items).subtotalCents),
+
+  getTotalDiscount: () => fromCents(cartTotals(get().items).discountCents),
+
+  getOriginalTotal: () => fromCents(cartTotals(get().items).originalSubtotalCents),
+
+  getDiscountPercentage: () => {
+    const { originalSubtotalCents, discountCents } = cartTotals(get().items);
+    return originalSubtotalCents > 0 ? (discountCents / originalSubtotalCents) * 100 : 0;
   },
 
   getItemById: (id) => {
     return get().items.find((item) => item.id === id);
   },
 
-  getTotalDiscount: () => {
-    return get().items.reduce((total, item) => {
-      if (item.discount > 0) {
-        const originalItemTotal = item.price * item.quantity;
-        const discountedItemTotal = item.price * (1 - item.discount / 100) * item.quantity;
-        return total + (originalItemTotal - discountedItemTotal);
-      }
-      return total;
-    }, 0);
-  },
-
-  getOriginalTotal: () => {
-    return get().items.reduce((total, item) => {
-      return total + item.price * item.quantity;
-    }, 0);
-  },
-
-  getDiscountPercentage: () => {
-    const originalTotal = get().getOriginalTotal();
-    const totalDiscount = get().getTotalDiscount();
-    return originalTotal > 0 ? (totalDiscount / originalTotal) * 100 : 0;
-  },
-
   completePurchase: async () => {
     set({ items: [] });
     get().saveUserCart();
-    showToast('Order completed! Thank you for your purchase!', 'success');
+    toast.success('Order completed! Thank you for your purchase!');
   },
 
   markItemsAsPurchased: async (itemIds: string[]) => {

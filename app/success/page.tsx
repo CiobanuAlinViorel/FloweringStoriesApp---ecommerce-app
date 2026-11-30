@@ -6,6 +6,7 @@ import Header from '@/app/components/Header';
 import Footer from '@/app/components/Footer';
 import { useCartStore } from '@/app/stores/CartStore';
 import { CheckCircle, Package, ArrowRight, Loader2, AlertCircle } from 'lucide-react';
+import type { OrderView } from '@/lib/server/orderAccess';
 
 export default function SuccessPage() {
   const router = useRouter();
@@ -13,48 +14,39 @@ export default function SuccessPage() {
   const { completePurchase } = useCartStore();
 
   const [loading, setLoading] = useState(true);
-  const [order, setOrder] = useState<any>(null);
+  const [order, setOrder] = useState<OrderView | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const sessionId = searchParams.get('session_id');
   const orderId = searchParams.get('order');
 
   useEffect(() => {
-    if (sessionId && orderId) {
-      loadOrderAndClearCart();
-    } else {
-      setError('Missing payment information');
+    if (!sessionId || !orderId) {
       router.push('/');
+      return;
     }
-  }, [sessionId, orderId]);
 
-  const loadOrderAndClearCart = async () => {
-    try {
-      await fetchOrderDetails();
+    let cancelled = false;
+    // Access comes from the HttpOnly grant cookie set when the order was placed.
+    fetch(`/api/order/${orderId}`)
+      .then((response) => (response.ok ? (response.json() as Promise<OrderView>) : null))
+      .then((data) => {
+        if (!cancelled && data) setOrder(data);
+      })
+      .catch(() => {
+        if (!cancelled) setError('Failed to load order details.');
+      })
+      .finally(() => {
+        if (cancelled) return;
+        // The order is placed either way, so the cart is emptied.
+        void completePurchase();
+        setLoading(false);
+      });
 
-      if (completePurchase) {
-        await completePurchase();
-      }
-    } catch (error) {
-      setError('Failed to load order details.');
-
-      if (completePurchase) {
-        await completePurchase();
-      }
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const fetchOrderDetails = async () => {
-    const response = await fetch(`/api/order/${orderId}`);
-    if (response.ok) {
-      const data = await response.json();
-      if (data.success) {
-        setOrder(data.order);
-      }
-    }
-  };
+    return () => {
+      cancelled = true;
+    };
+  }, [sessionId, orderId, router, completePurchase]);
 
   if (loading) {
     return (
@@ -79,7 +71,7 @@ export default function SuccessPage() {
           <div className="text-center py-16">
             <AlertCircle className="w-16 h-16 mx-auto mb-4 text-red-500" />
             <h1 className="text-2xl font-bold text-[#9a6a63] mb-4">Something went wrong</h1>
-            <p className="text-[#9a6a63]/70 mb-6">We couldn't load your order details.</p>
+            <p className="text-[#9a6a63]/70 mb-6">We couldn&apos;t load your order details.</p>
             <button
               onClick={() => router.push('/products')}
               className="inline-flex items-center gap-2 px-6 py-3 text-white rounded-xl transition-all transform hover:scale-105 shadow-lg font-medium"
@@ -148,7 +140,7 @@ export default function SuccessPage() {
                   <div className="flex justify-between">
                     <span className="text-[#9a6a63]/70">Order Date:</span>
                     <span className="font-medium text-[#9a6a63]">
-                      {new Date(order.createdAt).toLocaleDateString()}
+                      {order.createdAt ? new Date(order.createdAt).toLocaleDateString() : '—'}
                     </span>
                   </div>
                 </>
@@ -159,7 +151,9 @@ export default function SuccessPage() {
 
         {/* What's Next */}
         <div className="bg-white/90 backdrop-blur-sm rounded-2xl border border-[#c1a5a2]/20 shadow-xl p-8 mb-8">
-          <h2 className="text-2xl font-semibold text-[#9a6a63] mb-6 text-center">What's Next?</h2>
+          <h2 className="text-2xl font-semibold text-[#9a6a63] mb-6 text-center">
+            What&apos;s Next?
+          </h2>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6 text-center">
             <div className="space-y-3">
@@ -168,7 +162,7 @@ export default function SuccessPage() {
               </div>
               <h3 className="font-semibold text-[#9a6a63]">Email Confirmation</h3>
               <p className="text-sm text-[#9a6a63]/70">
-                You'll receive an email confirmation with your order details shortly.
+                You&apos;ll receive an email confirmation with your order details shortly.
               </p>
             </div>
 
@@ -178,7 +172,7 @@ export default function SuccessPage() {
               </div>
               <h3 className="font-semibold text-[#9a6a63]">Order Processing</h3>
               <p className="text-sm text-[#9a6a63]/70">
-                We'll prepare your items and notify you when they're ready.
+                We&apos;ll prepare your items and notify you when they&apos;re ready.
               </p>
             </div>
 

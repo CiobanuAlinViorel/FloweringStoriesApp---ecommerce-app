@@ -1,5 +1,7 @@
+import os from 'node:os';
 import { withSentryConfig } from '@sentry/nextjs/config';
 import type { NextConfig } from 'next';
+import { securityHeaders } from './lib/securityHeaders';
 
 const nextConfig: NextConfig = {
   // ========== IMAGE OPTIMIZATION ==========
@@ -34,8 +36,8 @@ const nextConfig: NextConfig = {
 
   // ========== EXPERIMENTAL FEATURES ==========
   experimental: {
-    cpus: Math.max(1, (require('os').cpus()?.length ?? 1) - 1),
-    optimizePackageImports: ['lucide-react', '@heroicons/react'],
+    cpus: Math.max(1, (os.cpus()?.length ?? 1) - 1),
+    optimizePackageImports: ['lucide-react'],
   },
 
   // ========== HEADERS FOR CACHE ==========
@@ -43,22 +45,18 @@ const nextConfig: NextConfig = {
     return [
       {
         source: '/(.*)',
-        headers: [
-          // Security headers
-          {
-            key: 'X-Frame-Options',
-            value: 'DENY',
-          },
-          {
-            key: 'X-Content-Type-Options',
-            value: 'nosniff',
-          },
-          {
-            key: 'Referrer-Policy',
-            value: 'origin-when-cross-origin',
-          },
-        ],
+        // CSP, Permissions-Policy and the basic security headers (lib/securityHeaders.ts)
+        headers: securityHeaders({ isDev: process.env.NODE_ENV !== 'production' }),
       },
+      // Order pages and the order API carry personal data (audit SEC-04): never cache them and
+      // never send their URL to another site.
+      ...['/order-confirmation/:path*', '/success', '/api/order/:path*'].map((source) => ({
+        source,
+        headers: [
+          { key: 'Cache-Control', value: 'private, no-store' },
+          { key: 'Referrer-Policy', value: 'no-referrer' },
+        ],
+      })),
       {
         source: '/_next/static/:path*',
         headers: [

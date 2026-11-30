@@ -1,5 +1,6 @@
 // hooks/useStockSync.ts - Hook for automatic stock synchronization
-import { useEffect, useRef, useCallback } from 'react';
+import { useEffect, useRef, useCallback, useState } from 'react';
+import toast from 'react-hot-toast';
 import { useCartStore } from '@/app/stores/CartStore';
 
 interface UseStockSyncOptions {
@@ -23,7 +24,8 @@ export const useStockSync = (options: UseStockSyncOptions = {}) => {
 
   const { syncStockWithServer, items } = useCartStore();
   const intervalRef = useRef<NodeJS.Timeout | null>(null);
-  const lastSyncRef = useRef<number>(0);
+  const lastSyncRef = useRef<number>(0); // for throttling
+  const [lastSync, setLastSync] = useState(0); // for display
 
   // Throttled sync function to prevent too frequent calls
   const throttledSync = useCallback(async () => {
@@ -36,6 +38,7 @@ export const useStockSync = (options: UseStockSyncOptions = {}) => {
     if (items.length > 0) {
       try {
         await syncStockWithServer();
+        setLastSync(now);
       } catch (error) {
         console.error('❌ Failed to sync stock:', error);
       }
@@ -64,11 +67,11 @@ export const useStockSync = (options: UseStockSyncOptions = {}) => {
     };
   }, [throttledSync, syncInterval, items.length]);
 
-  // Sync on mount
+  // Sync on mount (from a timer callback, like the periodic sync, not in the effect body)
   useEffect(() => {
-    if (syncOnMount && items.length > 0) {
-      throttledSync();
-    }
+    if (!syncOnMount || items.length === 0) return;
+    const timer = setTimeout(throttledSync, 0);
+    return () => clearTimeout(timer);
   }, [syncOnMount, throttledSync, items.length]);
 
   // Sync when window gains focus
@@ -105,70 +108,7 @@ export const useStockSync = (options: UseStockSyncOptions = {}) => {
   return {
     manualSync,
     isActive: items.length > 0,
-    lastSync: lastSyncRef.current,
-  };
-};
-
-// Hook specifically for individual product stock checking
-export const useProductStockSync = (productId: string, initialStock: number) => {
-  const [currentStock, setCurrentStock] = useState(initialStock);
-  const [isLoading, setIsLoading] = useState(false);
-  const lastCheckRef = useRef<number>(0);
-
-  // Throttled stock check function
-  const checkStock = useCallback(async () => {
-    const now = Date.now();
-    // Don't check more than once every 10 seconds per product
-    if (now - lastCheckRef.current < 10000) return currentStock;
-
-    lastCheckRef.current = now;
-    setIsLoading(true);
-
-    try {
-      const response = await fetch(`/api/product/${productId}/check-stock`);
-      if (response.ok) {
-        const data = await response.json();
-        if (data.success) {
-          setCurrentStock(data.product.stock);
-          return data.product.stock;
-        }
-      }
-      return currentStock;
-    } catch (error) {
-      console.error('Error checking product stock:', error);
-      return currentStock;
-    } finally {
-      setIsLoading(false);
-    }
-  }, [productId, currentStock]);
-
-  // Auto-check stock on mount and periodically
-  useEffect(() => {
-    // Check stock on mount
-    checkStock();
-
-    // Set up periodic checking every 60 seconds
-    const interval = setInterval(checkStock, 60000);
-
-    return () => clearInterval(interval);
-  }, [checkStock]);
-
-  // Check stock when window gains focus
-  useEffect(() => {
-    const handleFocus = () => {
-      checkStock();
-    };
-
-    window.addEventListener('focus', handleFocus);
-    return () => window.removeEventListener('focus', handleFocus);
-  }, [checkStock]);
-
-  return {
-    currentStock,
-    isLoading,
-    checkStock,
-    isLowStock: currentStock > 0 && currentStock <= 5,
-    isOutOfStock: currentStock === 0,
+    lastSync,
   };
 };
 
@@ -187,10 +127,8 @@ export const useCartStockMonitor = () => {
 
   // Check all cart items for stock issues
   const checkCartStock = useCallback(async () => {
-    if (items.length === 0) {
-      setStockIssues([]);
-      return;
-    }
+    // Nothing to check; issues for an empty cart are hidden below.
+    if (items.length === 0) return;
 
     const productIds = items.map((item) => item.id);
 
@@ -208,7 +146,9 @@ export const useCartStockMonitor = () => {
         const issues: typeof stockIssues = [];
 
         items.forEach((cartItem) => {
-          const serverProduct = products.find((p: any) => p._id === cartItem.id);
+          const serverProduct = (products as { _id: string; stock: number }[]).find(
+            (p) => p._id === cartItem.id,
+          );
           if (serverProduct) {
             if (serverProduct.stock === 0) {
               issues.push({
@@ -243,17 +183,11 @@ export const useCartStockMonitor = () => {
       if (issue.issue === 'out_of_stock') {
         // Remove item if completely out of stock
         await removeItem(issue.productId);
-        showStockIssueToast(
-          `${issue.productName} was removed from your cart (out of stock)`,
-          'warning',
-        );
+        toast.error(`${issue.productName} was removed from your cart (out of stock)`);
       } else if (issue.issue === 'insufficient_stock') {
         // Update quantity to available stock
         await updateQuantity(issue.productId, issue.availableStock);
-        showStockIssueToast(
-          `${issue.productName} quantity updated to ${issue.availableStock} (limited stock)`,
-          'info',
-        );
+        toast(`${issue.productName} quantity updated to ${issue.availableStock} (limited stock)`);
       }
     }
     setStockIssues([]);
@@ -282,49 +216,23 @@ export const useCartStockMonitor = () => {
     [stockIssues, removeItem, updateQuantity],
   );
 
-  // Check stock periodically
+  // Check stock now and then every 45 seconds (both from timer callbacks)
   useEffect(() => {
-    checkCartStock();
-    const interval = setInterval(checkCartStock, 45000); // Every 45 seconds
-    return () => clearInterval(interval);
+    const first = setTimeout(checkCartStock, 0);
+    const interval = setInterval(checkCartStock, 45000);
+    return () => {
+      clearTimeout(first);
+      clearInterval(interval);
+    };
   }, [checkCartStock]);
 
+  const currentIssues = items.length === 0 ? [] : stockIssues;
+
   return {
-    stockIssues,
-    hasStockIssues: stockIssues.length > 0,
+    stockIssues: currentIssues,
+    hasStockIssues: currentIssues.length > 0,
     checkCartStock,
     autoResolveStockIssues,
     resolveStockIssue,
   };
 };
-
-// Utility function for stock issue notifications
-const showStockIssueToast = (message: string, type: 'info' | 'warning' | 'error') => {
-  const bgColor =
-    type === 'info' ? 'bg-blue-500' : type === 'warning' ? 'bg-orange-500' : 'bg-red-500';
-
-  const toast = document.createElement('div');
-  toast.className = `fixed top-20 right-4 ${bgColor} text-white px-4 py-3 rounded-lg shadow-lg z-50 max-w-sm`;
-  toast.innerHTML = `
-        <div class="flex items-start gap-2">
-            <div class="flex-shrink-0 mt-0.5">
-                ${type === 'info' ? '🔄' : type === 'warning' ? '⚠️' : '❌'}
-            </div>
-            <div class="text-sm">${message}</div>
-        </div>
-    `;
-
-  document.body.appendChild(toast);
-
-  setTimeout(() => {
-    toast.style.transform = 'translateX(100%)';
-    setTimeout(() => {
-      if (document.body.contains(toast)) {
-        document.body.removeChild(toast);
-      }
-    }, 300);
-  }, 5000);
-};
-
-// Re-export useState for the useProductStockSync hook
-import { useState } from 'react';

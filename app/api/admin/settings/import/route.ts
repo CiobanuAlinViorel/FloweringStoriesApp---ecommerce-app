@@ -1,19 +1,17 @@
 // app/api/admin/settings/import/route.ts
 import { NextRequest, NextResponse } from 'next/server';
-import { getServerSession } from 'next-auth';
 import ShopSettings from '@/lib/models/ShopSettings';
 import connectToDatabase from '@/lib/mongodb';
 
 import { shopSettingsSchema } from '@/lib/validators/shoppingSettingsSchema';
-import { authOptions } from '@/lib/auth';
 import { z } from 'zod';
+import { requireAdmin } from '@/lib/server/auth/guards';
+import { handleError } from '@/lib/server/http';
+import { deleteReplacedLogos } from '@/lib/server/cloudinary';
 
 export async function POST(req: NextRequest) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session || session.user?.role !== 'admin') {
-      return NextResponse.json({ error: 'Access denied' }, { status: 403 });
-    }
+    const session = await requireAdmin();
 
     await connectToDatabase();
     const importData = await req.json();
@@ -36,6 +34,11 @@ export async function POST(req: NextRequest) {
     // Use validated settings data directly (no _id present)
     const settingsData = validationResult.data;
 
+    // Remember the current logo / favicon, so replaced files can be removed from Cloudinary.
+    const previous = await ShopSettings.findOne({}, { logo: 1 }).lean<{
+      logo?: { favicon?: string; headerLogo?: string };
+    }>();
+
     // Update or create settings
     const updatedSettings = await ShopSettings.findOneAndUpdate(
       {},
@@ -51,13 +54,14 @@ export async function POST(req: NextRequest) {
       },
     );
 
+    await deleteReplacedLogos(previous?.logo, updatedSettings?.logo);
+
     return NextResponse.json({
       success: true,
       message: 'Settings imported successfully',
       settings: updatedSettings,
     });
   } catch (error) {
-    console.error('Error importing settings:', error);
-    return NextResponse.json({ error: 'Failed to import settings' }, { status: 500 });
+    return handleError(error, 'POST /api/admin/settings/import');
   }
 }

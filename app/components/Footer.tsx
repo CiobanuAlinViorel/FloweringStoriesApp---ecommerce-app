@@ -3,8 +3,12 @@
 import Link from 'next/link';
 import Image from 'next/image';
 import { Mail, MapPin, Phone } from 'lucide-react';
-import { FaFacebookF, FaInstagram, FaTiktok } from 'react-icons/fa';
-import { FaXTwitter } from 'react-icons/fa6';
+import {
+  FacebookFIcon,
+  InstagramIcon,
+  TiktokIcon,
+  XTwitterIcon,
+} from '@/app/components/icons/BrandIcons';
 import { useShopSettings } from '@/contexts/ShopSettingsContext';
 import { FeatureGuard } from './FeatureGuard';
 import { useState } from 'react';
@@ -41,7 +45,6 @@ export default function Footer() {
     setIsSubscribing(true);
     try {
       // Here you would typically call your newsletter API
-      console.log('Subscribing email:', email);
       // Reset form on success
       setEmail('');
       // You might want to show a success message here
@@ -280,7 +283,7 @@ export default function Footer() {
                     ((e.target as HTMLElement).style.backgroundColor = secondaryColor)
                   }
                 >
-                  <FaFacebookF className="w-4 h-4" />
+                  <FacebookFIcon className="w-4 h-4" />
                 </a>
               )}
 
@@ -301,7 +304,7 @@ export default function Footer() {
                     ((e.target as HTMLElement).style.backgroundColor = secondaryColor)
                   }
                 >
-                  <FaInstagram className="w-4 h-4" />
+                  <InstagramIcon className="w-4 h-4" />
                 </a>
               )}
 
@@ -322,7 +325,7 @@ export default function Footer() {
                     ((e.target as HTMLElement).style.backgroundColor = secondaryColor)
                   }
                 >
-                  <FaXTwitter className="w-4 h-4" />
+                  <XTwitterIcon className="w-4 h-4" />
                 </a>
               )}
 
@@ -343,7 +346,7 @@ export default function Footer() {
                     ((e.target as HTMLElement).style.backgroundColor = secondaryColor)
                   }
                 >
-                  <FaTiktok className="w-4 h-4" />
+                  <TiktokIcon className="w-4 h-4" />
                 </a>
               )}
 
@@ -369,7 +372,7 @@ export default function Footer() {
                         ((e.target as HTMLElement).style.backgroundColor = secondaryColor)
                       }
                     >
-                      <FaFacebookF className="w-4 h-4" />
+                      <FacebookFIcon className="w-4 h-4" />
                     </a>
                     <a
                       href="https://instagram.com"
@@ -387,7 +390,7 @@ export default function Footer() {
                         ((e.target as HTMLElement).style.backgroundColor = secondaryColor)
                       }
                     >
-                      <FaInstagram className="w-4 h-4" />
+                      <InstagramIcon className="w-4 h-4" />
                     </a>
                   </>
                 )}

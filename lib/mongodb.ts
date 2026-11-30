@@ -1,5 +1,11 @@
 import mongoose from 'mongoose';
 
+// Audit SEC-06: any `$`-operator inside a query filter is treated as a literal value unless the
+// code marks it with `mongoose.trusted(...)`. A request body like `{ "token": { "$ne": null } }`
+// can therefore never turn into a query operator. Operators written in our own code are
+// wrapped in `mongoose.trusted()` at the call site.
+mongoose.set('sanitizeFilter', true);
+
 type MongooseCache = {
   conn: typeof mongoose | null;
   promise: Promise<typeof mongoose> | null;

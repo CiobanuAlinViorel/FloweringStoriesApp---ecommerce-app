@@ -6,14 +6,15 @@ import Product from '@/lib/models/Product';
 import { productSchema, flowerSchema } from '@/lib/validators';
 import { z } from 'zod';
 import mongoose from 'mongoose';
-import { getServerSession } from 'next-auth';
-import { authOptions } from '@/lib/auth';
+import { requireAdmin } from '@/lib/server/auth/guards';
+import { handleError } from '@/lib/server/http';
+import { idParam } from '@/lib/server/params';
+import { deleteImageIfUnused } from '@/lib/server/cloudinary';
 
 // GET /api/product/flower/[id]
 export async function GET(_: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
-    const par = await params;
-    const id = par.id;
+    const id = await idParam(params);
 
     await connectToDatabase();
 
@@ -22,7 +23,6 @@ export async function GET(_: NextRequest, { params }: { params: Promise<{ id: st
     }
 
     const flower = await Flower.findById(id);
-    console.log('Flower found:', flower);
 
     if (!flower) {
       return NextResponse.json({ error: 'Flower not found' }, { status: 404 });
@@ -32,8 +32,6 @@ export async function GET(_: NextRequest, { params }: { params: Promise<{ id: st
       refId: new mongoose.Types.ObjectId(id),
       type: 'flower',
     });
-
-    console.log('Associated product found:', product);
 
     return NextResponse.json({
       // Flower specific fields
@@ -58,8 +56,7 @@ export async function GET(_: NextRequest, { params }: { params: Promise<{ id: st
       }),
     });
   } catch (error) {
-    console.error('Error fetching flower:', error);
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+    return handleError(error, 'GET /api/product/flower/[id]');
   }
 }
 
@@ -71,12 +68,9 @@ const flowerInputSchema = z.object({
 
 export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session || (session.user as any).role !== 'admin') {
-      return NextResponse.json({ error: 'Doar adminii pot crea produse' }, { status: 403 });
-    }
+    await requireAdmin();
 
-    const { id } = await params;
+    const id = await idParam(params);
 
     await connectToDatabase();
 
@@ -85,7 +79,6 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
     }
 
     const body = await req.json();
-    console.log('PUT flower request body:', body);
 
     const parsed = flowerInputSchema.safeParse(body);
     if (!parsed.success) {
@@ -115,6 +108,14 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
         return NextResponse.json({ error: 'Flower not found' }, { status: 404 });
       }
 
+      // Remember the current image, so a replaced one can be removed from Cloudinary.
+      const previousProduct = await Product.findOne(
+        { refId: new mongoose.Types.ObjectId(id), type: 'flower' },
+        { image: 1 },
+      )
+        .session(mongoSession)
+        .lean<{ image?: string }>();
+
       const updatedProduct = await Product.findOneAndUpdate(
         { refId: new mongoose.Types.ObjectId(id), type: 'flower' },
         { ...product },
@@ -128,6 +129,11 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
 
       await mongoSession.commitTransaction();
 
+      // Saved: remove the replaced image unless something else still uses it.
+      if (previousProduct?.image && previousProduct.image !== updatedProduct.image) {
+        await deleteImageIfUnused(previousProduct.image);
+      }
+
       return NextResponse.json({
         flower: updatedFlower,
         product: updatedProduct,
@@ -140,19 +146,15 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
       mongoSession.endSession();
     }
   } catch (error) {
-    console.error('Error updating flower:', error);
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+    return handleError(error, 'PUT /api/product/flower/[id]');
   }
 }
 
 // DELETE /api/product/flower/[id]
 export async function DELETE(_: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session || (session.user as any).role !== 'admin') {
-      return NextResponse.json({ error: 'Doar adminii pot crea produse' }, { status: 403 });
-    }
-    const { id } = await params;
+    await requireAdmin();
+    const id = await idParam(params);
     await connectToDatabase();
 
     if (!mongoose.Types.ObjectId.isValid(id)) {
@@ -182,6 +184,9 @@ export async function DELETE(_: NextRequest, { params }: { params: Promise<{ id:
 
       await mongoSession.commitTransaction();
 
+      // Deleted: remove the product image unless something else still uses it.
+      await deleteImageIfUnused(deletedProduct?.image);
+
       return NextResponse.json({
         message: 'Flower and associated Product deleted',
         deletedProductId: deletedProduct?._id,
@@ -194,7 +199,6 @@ export async function DELETE(_: NextRequest, { params }: { params: Promise<{ id:
       mongoSession.endSession();
     }
   } catch (error) {
-    console.error('Error deleting flower:', error);
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+    return handleError(error, 'DELETE /api/product/flower/[id]');
   }
 }

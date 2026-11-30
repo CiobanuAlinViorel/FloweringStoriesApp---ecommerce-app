@@ -12,19 +12,18 @@ import {
   Ruler,
   Heart,
   Info,
-  ShoppingCart,
   ArrowLeft,
   Clock,
   Truck,
   Shield,
   Award,
-  User,
   MessageCircle,
   ThumbsUp,
 } from 'lucide-react';
 import AddToCartSection from '@/app/components/AddToCartSection'; // sau calea corectă
 import StockStatus from '@/app/components/StockStatus';
 import { getAppUrl } from '@/lib/env';
+import type { PublicReview } from '@/lib/server/reviews';
 
 interface Product {
   _id: string;
@@ -37,22 +36,15 @@ interface Product {
   stock: number;
   discount: number;
   typeRef: string;
-  details: any;
+  details: BookDetails | FlowerDetails | StationaryDetails | null;
   reviews: Review[];
   averageRating: number;
   createdAt: string;
   updatedAt: string;
 }
 
-interface Review {
-  _id: string;
-  user: string;
-  product: string;
-  rating: number;
-  comment: string;
-  createdAt: string;
-  updatedAt: string;
-}
+// The public review shape from the API (lib/server/reviews.ts): no reviewer email or user id.
+type Review = PublicReview;
 
 interface BookDetails {
   author: string;
@@ -385,17 +377,22 @@ function ReviewSection({ reviews }: { reviews: Review[] }) {
             <div className="flex items-start justify-between mb-4">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 bg-gradient-to-br from-[#9a6a63] to-[#c1a5a2] rounded-full flex items-center justify-center text-white font-semibold">
-                  {review.user?.charAt(0)?.toUpperCase() || 'U'}
+                  {review.displayName?.charAt(0)?.toUpperCase() || 'C'}
                 </div>
                 <div>
                   <div className="flex items-center gap-2 mb-1">
                     <span className="font-semibold text-[#9a6a63]">
-                      {review.user || 'Anonymous'}
+                      {review.displayName || 'Customer'}
                     </span>
                     <StarRating rating={review.rating} size={16} />
                   </div>
                   <span className="text-sm text-[#9a6a63]/70">
-                    {formatDate(review.createdAt || review.updatedAt)}
+                    {review.createdAt ? formatDate(review.createdAt) : ''}
+                    {review.verifiedPurchase && (
+                      <span className="ml-2 text-xs font-medium text-green-700">
+                        Verified purchase
+                      </span>
+                    )}
                   </span>
                 </div>
               </div>
@@ -488,7 +485,7 @@ export default async function ProductDetailPage({ params }: { params: Promise<{ 
             <Package className="w-20 h-20 mx-auto mb-6 text-[#9a6a63]/60" />
             <h1 className="text-3xl font-bold text-[#9a6a63] mb-4">Product Not Found</h1>
             <p className="text-[#9a6a63]/70 mb-8">
-              The product you're looking for doesn't exist or has been removed.
+              The product you&apos;re looking for doesn&apos;t exist or has been removed.
             </p>
             <Link
               href="/products"

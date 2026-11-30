@@ -1,15 +1,12 @@
 import { NextResponse } from 'next/server';
-import { getServerSession } from 'next-auth';
 import connectToDatabase from '@/lib/mongodb';
-import { authOptions } from '@/lib/auth';
+import { requireAdmin } from '@/lib/server/auth/guards';
+import { handleError } from '@/lib/server/http';
 
 // This would require a new SettingsHistory model
 export async function GET() {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session || session.user?.role !== 'admin') {
-      return NextResponse.json({ error: 'Access denied' }, { status: 403 });
-    }
+    const session = await requireAdmin();
 
     await connectToDatabase();
 
@@ -30,7 +27,6 @@ export async function GET() {
 
     return NextResponse.json(mockHistory);
   } catch (error) {
-    console.error('Error fetching settings history:', error);
-    return NextResponse.json({ error: 'Failed to fetch history' }, { status: 500 });
+    return handleError(error, 'GET /api/admin/settings/history');
   }
 }

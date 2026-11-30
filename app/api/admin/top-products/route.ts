@@ -2,16 +2,13 @@
 import connectToDatabase from '@/lib/mongodb';
 import OrderItem from '@/lib/models/OrderItem';
 import { NextResponse } from 'next/server';
-import { getServerSession } from 'next-auth';
-import { authOptions } from '@/lib/auth';
+import { requireAdmin } from '@/lib/server/auth/guards';
+import { handleError } from '@/lib/server/http';
 
 export async function GET() {
   try {
     // Check if user is admin
-    const session = await getServerSession(authOptions);
-    if (!session || (session.user as any).role !== 'admin') {
-      return NextResponse.json({ error: 'Unauthorized - Admin access required' }, { status: 401 });
-    }
+    await requireAdmin();
 
     await connectToDatabase();
 
@@ -55,16 +52,6 @@ export async function GET() {
 
     return NextResponse.json(topProducts);
   } catch (error) {
-    console.error('Error fetching top products:', error);
-    return NextResponse.json(
-      {
-        error: 'Failed to fetch top products',
-        details:
-          typeof error === 'object' && error !== null && 'message' in error
-            ? (error as any).message
-            : String(error),
-      },
-      { status: 500 },
-    );
+    return handleError(error, 'GET /api/admin/top-products');
   }
 }

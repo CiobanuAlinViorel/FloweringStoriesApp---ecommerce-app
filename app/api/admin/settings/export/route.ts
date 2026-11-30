@@ -1,16 +1,13 @@
 // app/api/admin/settings/export/route.ts
 import { NextResponse } from 'next/server';
-import { getServerSession } from 'next-auth';
 import ShopSettings from '@/lib/models/ShopSettings';
 import connectToDatabase from '@/lib/mongodb';
-import { authOptions } from '@/lib/auth';
+import { requireAdmin } from '@/lib/server/auth/guards';
+import { handleError } from '@/lib/server/http';
 
 export async function GET() {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session || session.user?.role !== 'admin') {
-      return NextResponse.json({ error: 'Access denied' }, { status: 403 });
-    }
+    const session = await requireAdmin();
 
     await connectToDatabase();
     const settings = await ShopSettings.findOne({});
@@ -29,7 +26,6 @@ export async function GET() {
 
     return NextResponse.json(exportData);
   } catch (error) {
-    console.error('Error exporting settings:', error);
-    return NextResponse.json({ error: 'Failed to export settings' }, { status: 500 });
+    return handleError(error, 'GET /api/admin/settings/export');
   }
 }

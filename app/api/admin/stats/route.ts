@@ -4,9 +4,13 @@ import Order from '@/lib/models/Order';
 import Product from '@/lib/models/Product';
 import User from '@/lib/models/User';
 import { NextResponse } from 'next/server';
+import { requireAdmin } from '@/lib/server/auth/guards';
+import { handleError } from '@/lib/server/http';
 
 export async function GET() {
   try {
+    await requireAdmin();
+
     await connectToDatabase();
 
     const totalOrders = await Order.countDocuments();
@@ -21,6 +25,6 @@ export async function GET() {
       totalUsers,
     });
   } catch (error) {
-    return NextResponse.json({ error: 'Eroare la obținerea statisticilor' }, { status: 500 });
+    return handleError(error, 'GET /api/admin/stats');
   }
 }

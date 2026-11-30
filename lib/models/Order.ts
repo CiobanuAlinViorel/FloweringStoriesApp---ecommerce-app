@@ -6,7 +6,11 @@ const OrderSchema = new mongoose.Schema(
     user: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
     items: [{ type: mongoose.Schema.Types.ObjectId, ref: 'OrderItem' }],
     address: { type: mongoose.Schema.Types.ObjectId, ref: 'Address' },
+    // Computed on the server by lib/pricing.ts: totalAmount = subtotalAmount + shippingCost.
     totalAmount: Number,
+    subtotalAmount: Number,
+    discountAmount: Number,
+    shippingCost: Number,
     guestEmail: { type: String },
     guestName: { type: String },
     paymentMethod: String,
@@ -50,6 +54,20 @@ const OrderSchema = new mongoose.Schema(
       default: 'courier',
     },
     note: { type: String },
+    // Email "view your order" tokens (audit SEC-04, see lib/server/orderAccess): only the
+    // SHA-256 hash is stored, each expires. Never selected by default, never sent to a client.
+    accessTokens: {
+      type: [
+        {
+          _id: false,
+          hash: { type: String, required: true },
+          purpose: { type: String, enum: ['email'], required: true },
+          expiresAt: { type: Date, required: true },
+        },
+      ],
+      select: false,
+      default: undefined,
+    },
   },
   { timestamps: true },
 );

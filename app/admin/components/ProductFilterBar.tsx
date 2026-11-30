@@ -9,14 +9,7 @@ import {
   ListboxOptions,
   Transition,
 } from '@headlessui/react';
-import {
-  ChevronUpDownIcon,
-  XMarkIcon,
-  AdjustmentsHorizontalIcon,
-  MagnifyingGlassIcon,
-  StarIcon,
-  TagIcon,
-} from '@heroicons/react/20/solid';
+import { ChevronsUpDown, X, SlidersHorizontal, Search, Star, Tag } from 'lucide-react';
 
 interface FilterState {
   search: string;
@@ -49,9 +42,8 @@ const ProductFilterBar = () => {
   });
 
   const [showAdvancedFilters, setShowAdvancedFilters] = useState(false);
-  const [activeFiltersCount, setActiveFiltersCount] = useState(0);
 
-  const { allProducts, setFilters: setStoreFilters, filters: storeFilters } = useProductStore();
+  const { allProducts, setFilters: setStoreFilters } = useProductStore();
 
   // Calculate price range from all products
   const priceRange: number[] = useMemo(() => {
@@ -132,8 +124,8 @@ const ProductFilterBar = () => {
     setStoreFilters(storeFilterUpdate);
   }, [filters, setStoreFilters]);
 
-  // Îmbunătățit: Count active filters cu noile opțiuni
-  useEffect(() => {
+  // Number of active filters (derived from the filters, so no extra state)
+  const activeFiltersCount = useMemo(() => {
     let count = 0;
     if (filters.search) count++;
     if (filters.type && filters.type !== 'all') count++;
@@ -147,10 +139,10 @@ const ProductFilterBar = () => {
     if (filters.hasDiscount) count++;
     if (filters.ratingFilter > 0) count++;
     if (filters.createdDateRange) count++;
-    setActiveFiltersCount(count);
+    return count;
   }, [filters, priceRange, discountRange]);
 
-  const updateFilter = (key: keyof FilterState, value: any) => {
+  const updateFilter = <K extends keyof FilterState>(key: K, value: FilterState[K]) => {
     setFilters((prev) => ({ ...prev, [key]: value }));
   };
 
@@ -178,7 +170,7 @@ const ProductFilterBar = () => {
       <div className="relative w-full md:w-48">
         <ListboxButton className="border px-3 py-2 rounded text-sm w-full text-left bg-white text-[#9c6b63] shadow-sm hover:shadow-md transition">
           {options.find((o) => o.value === selected)?.label || placeholder}
-          <ChevronUpDownIcon className="w-4 h-4 absolute right-2 top-1/2 -translate-y-1/2 text-[#9c6b63]" />
+          <ChevronsUpDown className="w-4 h-4 absolute right-2 top-1/2 -translate-y-1/2 text-[#9c6b63]" />
         </ListboxButton>
         <Transition
           as={Fragment}
@@ -258,7 +250,7 @@ const ProductFilterBar = () => {
           onClick={() => onChange(star === rating ? 0 : star)}
           className={`transition-colors ${star <= rating ? 'text-yellow-400' : 'text-gray-300'}`}
         >
-          <StarIcon className="w-5 h-5" />
+          <Star className="w-5 h-5" fill="currentColor" />
         </button>
       ))}
       <span className="text-sm text-gray-600 ml-2">
@@ -278,7 +270,7 @@ const ProductFilterBar = () => {
             : 'bg-gray-100 text-gray-600 border border-gray-200 hover:bg-gray-200'
         }`}
       >
-        <TagIcon className="w-4 h-4" />
+        <Tag className="w-4 h-4" />
         {filters.hasDiscount ? 'On Sale Only' : 'Show All'}
       </button>
     </div>
@@ -289,7 +281,7 @@ const ProductFilterBar = () => {
       {/* Main Filter Row */}
       <div className="flex flex-wrap gap-4 items-center justify-between mb-4">
         <div className="relative flex-1 min-w-64">
-          <MagnifyingGlassIcon className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+          <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
           <input
             type="text"
             placeholder="Search by name or description..."
@@ -324,7 +316,7 @@ const ProductFilterBar = () => {
                 : 'bg-gray-100 text-[#9c6b63] hover:bg-gray-200'
             }`}
           >
-            <AdjustmentsHorizontalIcon className="w-4 h-4" />
+            <SlidersHorizontal className="w-4 h-4" />
             Advanced
             {activeFiltersCount > 0 && (
               <span className="bg-red-500 text-white text-xs rounded-full px-2 py-0.5 ml-1">
@@ -338,7 +330,7 @@ const ProductFilterBar = () => {
               onClick={clearAllFilters}
               className="flex items-center gap-2 px-3 py-2 rounded text-sm bg-red-100 text-red-600 hover:bg-red-200 transition-colors"
             >
-              <XMarkIcon className="w-4 h-4" />
+              <X className="w-4 h-4" />
               Clear All
             </button>
           )}
@@ -425,9 +417,9 @@ const ProductFilterBar = () => {
           <span className="text-sm font-medium text-gray-600">Active filters:</span>
           {filters.search && (
             <span className="bg-blue-100 text-blue-800 px-2 py-1 rounded text-xs flex items-center gap-1">
-              Search: "{filters.search}"
+              Search: &quot;{filters.search}&quot;
               <button onClick={() => updateFilter('search', '')}>
-                <XMarkIcon className="w-3 h-3" />
+                <X className="w-3 h-3" />
               </button>
             </span>
           )}
@@ -435,7 +427,7 @@ const ProductFilterBar = () => {
             <span className="bg-green-100 text-green-800 px-2 py-1 rounded text-xs flex items-center gap-1">
               Type: {typeOptions.find((o) => o.value === filters.type)?.label}
               <button onClick={() => updateFilter('type', 'all')}>
-                <XMarkIcon className="w-3 h-3" />
+                <X className="w-3 h-3" />
               </button>
             </span>
           )}
@@ -443,7 +435,7 @@ const ProductFilterBar = () => {
             <span className="bg-red-100 text-red-800 px-2 py-1 rounded text-xs flex items-center gap-1">
               On Sale Only
               <button onClick={() => updateFilter('hasDiscount', false)}>
-                <XMarkIcon className="w-3 h-3" />
+                <X className="w-3 h-3" />
               </button>
             </span>
           )}
@@ -451,8 +443,10 @@ const ProductFilterBar = () => {
             filters.discountRange[1] !== discountRange[1]) && (
             <span className="bg-orange-100 text-orange-800 px-2 py-1 rounded text-xs flex items-center gap-1">
               Discount: {filters.discountRange[0]}%-{filters.discountRange[1]}%
-              <button onClick={() => updateFilter('discountRange', discountRange.slice(0, 2))}>
-                <XMarkIcon className="w-3 h-3" />
+              <button
+                onClick={() => updateFilter('discountRange', [discountRange[0], discountRange[1]])}
+              >
+                <X className="w-3 h-3" />
               </button>
             </span>
           )}
@@ -460,7 +454,7 @@ const ProductFilterBar = () => {
             <span className="bg-yellow-100 text-yellow-800 px-2 py-1 rounded text-xs flex items-center gap-1">
               Rating: {filters.ratingFilter}+ stars
               <button onClick={() => updateFilter('ratingFilter', 0)}>
-                <XMarkIcon className="w-3 h-3" />
+                <X className="w-3 h-3" />
               </button>
             </span>
           )}

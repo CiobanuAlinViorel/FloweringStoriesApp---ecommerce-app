@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { Lock, CheckCircle, AlertCircle, Loader2, Eye, EyeOff } from 'lucide-react';
@@ -18,11 +18,8 @@ export default function ResetPasswordPage() {
 
   const token = searchParams.get('token');
 
-  useEffect(() => {
-    if (!token) {
-      setError('Invalid reset link. Please request a new password reset.');
-    }
-  }, [token]);
+  const linkError = token ? '' : 'Invalid reset link. Please request a new password reset.';
+  const shownError = error || linkError;
 
   const validatePassword = () => {
     if (password.length < 6) {
@@ -63,9 +60,9 @@ export default function ResetPasswordPage() {
       if (response.ok) {
         setSuccess(true);
       } else {
-        setError(data.message || 'An error occurred. Please try again.');
+        setError(data.message || data.error || 'An error occurred. Please try again.');
       }
-    } catch (error) {
+    } catch {
       setError('Network error. Please check your connection and try again.');
     } finally {
       setLoading(false);
@@ -111,10 +108,10 @@ export default function ResetPasswordPage() {
         </div>
 
         {/* Error Message */}
-        {error && (
+        {shownError && (
           <div className="mb-6 p-4 bg-red-50 border border-red-200 rounded-lg flex items-center gap-3">
             <AlertCircle className="w-5 h-5 text-red-600 flex-shrink-0" />
-            <p className="text-red-600 text-sm">{error}</p>
+            <p className="text-red-600 text-sm">{shownError}</p>
           </div>
         )}
 

@@ -2,11 +2,9 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import { ArrowLeft, Mail, CheckCircle, AlertCircle, Loader2 } from 'lucide-react';
 
 export default function ForgotPasswordPage() {
-  const router = useRouter();
   const [email, setEmail] = useState('');
   const [loading, setLoading] = useState(false);
   const [sent, setSent] = useState(false);
@@ -31,9 +29,9 @@ export default function ForgotPasswordPage() {
       if (response.ok) {
         setSent(true);
       } else {
-        setError(data.message || 'An error occurred. Please try again.');
+        setError(data.message || data.error || 'An error occurred. Please try again.');
       }
-    } catch (error) {
+    } catch {
       setError('Network error. Please check your connection and try again.');
     } finally {
       setLoading(false);
@@ -51,7 +49,7 @@ export default function ForgotPasswordPage() {
           <h1 className="text-2xl font-bold text-[#9a6a63] mb-4">Check Your Email</h1>
 
           <p className="text-[#9a6a63]/70 mb-6 leading-relaxed">
-            We've sent a password reset link to{' '}
+            We&apos;ve sent a password reset link to{' '}
             <span className="font-medium text-[#9a6a63]">{email}</span>
           </p>
 
@@ -76,7 +74,7 @@ export default function ForgotPasswordPage() {
           </div>
 
           <p className="text-xs text-[#9a6a63]/50 mt-6">
-            Didn't receive the email? Check your spam folder or try again.
+            Didn&apos;t receive the email? Check your spam folder or try again.
           </p>
         </div>
       </div>
@@ -93,7 +91,7 @@ export default function ForgotPasswordPage() {
           </div>
           <h1 className="text-3xl font-bold text-[#9a6a63] mb-2">Forgot Password?</h1>
           <p className="text-[#9a6a63]/70">
-            No worries! Enter your email and we'll send you a reset link.
+            No worries! Enter your email and we&apos;ll send you a reset link.
           </p>
         </div>
 
@@ -118,7 +116,7 @@ export default function ForgotPasswordPage() {
               required
             />
             <p className="text-xs text-[#9a6a63]/50 mt-2">
-              We'll send a password reset link to this email.
+              We&apos;ll send a password reset link to this email.
             </p>
           </div>
 
@@ -151,19 +149,6 @@ export default function ForgotPasswordPage() {
             <ArrowLeft className="w-4 h-4" />
             Back to Login
           </Link>
-        </div>
-
-        {/* Additional Help */}
-        <div className="mt-8 pt-6 border-t border-[#c1a5a2]/20">
-          <div className="text-center">
-            <p className="text-xs text-[#9a6a63]/50 mb-3">Still having trouble?</p>
-            <Link
-              href="/support"
-              className="text-xs text-[#9a6a63] hover:text-[#9a6a63]/80 transition-colors font-medium"
-            >
-              Contact Support
-            </Link>
-          </div>
         </div>
       </div>
     </div>

@@ -1,15 +1,16 @@
 // app/api/newsletter/subscribe/route.ts
 import { NextRequest, NextResponse } from 'next/server';
 import connectToDatabase from '@/lib/mongodb';
+import { handleError } from '@/lib/server/http';
 
 // Simple newsletter model (you can create a proper model)
-const saveSubscription = async (email: string) => {
+// Not stored anywhere yet: the address is accepted but not kept.
+const saveSubscription = async (_email: string) => {
   try {
     await connectToDatabase();
 
     // For now, just log to console
     // You can create a Newsletter model and save to database
-    console.log('Newsletter subscription:', email);
 
     // Or send to external service like Mailchimp, ConvertKit, etc.
     // Example with external service:
@@ -57,7 +58,6 @@ export async function POST(request: NextRequest) {
       );
     }
   } catch (error) {
-    console.error('Newsletter API error:', error);
-    return NextResponse.json({ success: false, message: 'Internal server error' }, { status: 500 });
+    return handleError(error, 'POST /api/newsletter/subscribe');
   }
 }

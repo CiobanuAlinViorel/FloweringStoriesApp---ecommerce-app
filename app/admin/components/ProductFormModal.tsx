@@ -1,11 +1,13 @@
 'use client';
 
 import { useEffect, useState, useCallback, useMemo } from 'react';
-import { Upload, X } from 'lucide-react';
+import { ChevronsUpDown, Upload, X } from 'lucide-react';
 import toast from 'react-hot-toast';
+import Image from 'next/image';
 import { useProductStore } from '@/app/stores/ProductStore';
+import type { AnyProductDetails, ProductEntry } from '@/app/types';
 import { Listbox, ListboxButton, ListboxOption, ListboxOptions } from '@headlessui/react';
-import ChevronUpDownIcon from '@heroicons/react/20/solid/ChevronUpDownIcon';
+import { discardUpload, uploadFile } from '@/lib/cloudinary/upload';
 
 // Define types for better type safety
 type ProductType = 'book' | 'flower' | 'stationary' | '';
@@ -54,23 +56,114 @@ interface StationaryFields {
 
 interface Props {
   mode: FormMode;
-  initialData?: any;
+  initialData?: ProductEntry;
   onClose: () => void;
 }
+
+const formatDateForInput = (dateString: string | Date | undefined) => {
+  if (!dateString) return '';
+  try {
+    const date = new Date(dateString);
+    return date.toISOString().split('T')[0];
+  } catch {
+    return '';
+  }
+};
+
+const basicFormFrom = (product: ProductEntry): ProductFormData => ({
+  name: product.name || '',
+  price: product.price?.toString() || '',
+  stock: product.stock?.toString() || '',
+  type: (product.type as ProductType) || '',
+  description: product.Description || '',
+  image: product.image || '',
+  discount: product.discount?.toString() || '',
+});
+
+/** Edit mode: the product's type-specific details, from the row itself or the store. */
+async function loadProductDetails(
+  product: ProductEntry,
+  fetchProducts: () => Promise<void>,
+): Promise<{ productType: ProductType; details: AnyProductDetails } | null> {
+  const store = useProductStore.getState();
+  if (!store.initialized || store.rawProducts.length === 0) {
+    await fetchProducts();
+    // Wait for store to be populated
+    await new Promise((resolve) => setTimeout(resolve, 300));
+  }
+
+  const withDetails = product.details
+    ? product
+    : await useProductStore.getState().getProductByIdWithRefresh(product._id);
+  if (!withDetails?.details) return null;
+
+  const productType = (product.type || withDetails.type) as ProductType;
+  return { productType, details: withDetails.details as AnyProductDetails };
+}
+
+type FormFieldProps = {
+  label: string;
+  name: string;
+  placeholder: string;
+  value: string;
+  onChange: (e: React.ChangeEvent<HTMLInputElement>) => void;
+  type?: string;
+  required?: boolean;
+  min?: string | number;
+  max?: string | number;
+  step?: string;
+  disabled?: boolean;
+  className: string;
+  error?: string;
+};
+
+// Module-level (not created inside the modal), so inputs keep focus while validation
+// messages appear and disappear.
+const FormField = ({
+  label,
+  name,
+  placeholder,
+  value,
+  onChange,
+  type = 'text',
+  required = false,
+  min,
+  max,
+  step,
+  disabled = false,
+  className,
+  error,
+}: FormFieldProps) => (
+  <div>
+    <label className="block text-sm font-medium text-gray-700 mb-1">
+      {label} {required && <span className="text-red-500">*</span>}
+    </label>
+    <input
+      name={name}
+      placeholder={placeholder}
+      type={type}
+      value={value}
+      onChange={onChange}
+      min={min}
+      max={max}
+      step={step}
+      disabled={disabled}
+      className={className}
+    />
+    {error && <p className="text-xs text-red-500 mt-1">{error}</p>}
+  </div>
+);
 
 const ProductFormModal = ({ mode, initialData, onClose }: Props) => {
   const isEdit = mode === 'edit';
   const [isLoading, setIsLoading] = useState(false);
-  const [isInitializing, setIsInitializing] = useState(isEdit);
-  const [form, setForm] = useState<ProductFormData>({
-    name: '',
-    price: '',
-    stock: '',
-    type: '',
-    discount: '',
-    description: '',
-    image: '',
-  });
+  const [isInitializing, setIsInitializing] = useState(isEdit && !!initialData);
+  // Edit mode: the basic fields are known at mount, so they start filled in.
+  const [form, setForm] = useState<ProductFormData>(() =>
+    isEdit && initialData
+      ? basicFormFrom(initialData)
+      : { name: '', price: '', stock: '', type: '', discount: '', description: '', image: '' },
+  );
   const fetchProducts = useProductStore((state) => state.fetchProducts);
 
   const [bookFields, setBookFields] = useState<BookFields>({
@@ -105,6 +198,16 @@ const ProductFormModal = ({ mode, initialData, onClose }: Props) => {
   });
 
   const [errors, setErrors] = useState<Record<string, string>>({});
+  // A newly chosen image stays local (preview only) until the product is saved.
+  const [imageFile, setImageFile] = useState<File | null>(null);
+  const [imagePreview, setImagePreview] = useState<string | null>(null);
+
+  // Free the local preview URL when it is replaced or the modal closes.
+  useEffect(() => {
+    return () => {
+      if (imagePreview) URL.revokeObjectURL(imagePreview);
+    };
+  }, [imagePreview]);
   const [touched, setTouched] = useState<Record<string, boolean>>({});
 
   const placeholder = 'Select an option';
@@ -116,59 +219,16 @@ const ProductFormModal = ({ mode, initialData, onClose }: Props) => {
   ];
 
   // Function to format date for input field
-  const formatDateForInput = (dateString: string | Date | undefined) => {
-    if (!dateString) return '';
-    try {
-      const date = new Date(dateString);
-      return date.toISOString().split('T')[0];
-    } catch {
-      return '';
-    }
-  };
 
-  // Fetch product-specific data and populate form
-
-  const populateData = async () => {
+  // Edit mode: load the type-specific details (book / flower / stationery fields).
+  useEffect(() => {
     if (!isEdit || !initialData) return;
+    let cancelled = false;
 
-    setIsInitializing(true);
-    try {
-      // FORCE STORE LOAD FIRST - always ensure store is loaded
-      const store = useProductStore.getState();
-      if (!store.initialized || store.rawProducts.length === 0) {
-        await fetchProducts();
-        // Wait for store to be populated
-        await new Promise((resolve) => setTimeout(resolve, 300));
-      }
-
-      // Basic form data
-      setForm({
-        name: initialData.name || '',
-        price: initialData.price?.toString() || '',
-        stock: initialData.stock?.toString() || '',
-        type: (initialData.type as ProductType) || '',
-        description: initialData.Description || '',
-        image: initialData.image || '',
-        discount: initialData.discount?.toString() || '',
-      });
-
-      // Get product with details - try initialData first, then store
-      let productWithDetails: any | null = null;
-
-      if (initialData.details) {
-        productWithDetails = initialData;
-      } else {
-        const { getProductByIdWithRefresh } = useProductStore.getState();
-        productWithDetails = await getProductByIdWithRefresh(initialData._id);
-      }
-
-      // Populate type-specific fields
-      if (productWithDetails?.details) {
-        const details = productWithDetails.details;
-        const productType = (initialData.type ||
-          productWithDetails.type ||
-          productWithDetails.typeRef?.toLowerCase()) as ProductType;
-
+    loadProductDetails(initialData, fetchProducts)
+      .then((loaded) => {
+        if (cancelled || !loaded) return;
+        const { productType, details } = loaded;
         switch (productType) {
           case 'book':
             setBookFields({
@@ -184,7 +244,7 @@ const ProductFormModal = ({ mode, initialData, onClose }: Props) => {
 
           case 'flower':
             setFlowerFields({
-              color: details.color || '',
+              color: Array.isArray(details.color) ? details.color.join(', ') : details.color || '',
               freshness: details.freshness?.toString() || '',
               lifespan: details.lifespan?.toString() || '',
               season: details.season || '',
@@ -207,33 +267,24 @@ const ProductFormModal = ({ mode, initialData, onClose }: Props) => {
             });
             break;
         }
-      }
-    } catch (err) {
-      console.error('Error populating data:', err);
-      toast.error('Failed to load some product details');
-
-      // At minimum, populate basic form data
-      setForm({
-        name: initialData.name || '',
-        price: initialData.price?.toString() || '',
-        stock: initialData.stock?.toString() || '',
-        type: (initialData.type as ProductType) || '',
-        description: initialData.Description || '',
-        image: initialData.image || '',
-        discount: initialData.discount?.toString() || '',
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        console.error('Error populating data:', err);
+        toast.error('Failed to load some product details');
+      })
+      .finally(() => {
+        if (!cancelled) setIsInitializing(false);
       });
-    } finally {
-      setIsInitializing(false);
-    }
-  };
 
-  useEffect(() => {
-    populateData();
-  }, []);
+    return () => {
+      cancelled = true;
+    };
+  }, [isEdit, initialData, fetchProducts]);
 
   // Optimized validation function - only validates specific fields when needed
   const validateField = useCallback(
-    (fieldName: string, value: string, formData?: any) => {
+    (fieldName: string, value: string, formData?: ProductFormData) => {
       const currentForm = formData || form;
 
       switch (fieldName) {
@@ -317,7 +368,7 @@ const ProductFormModal = ({ mode, initialData, onClose }: Props) => {
     newErrors.price = validateField('price', form.price);
     newErrors.stock = validateField('stock', form.stock);
     newErrors.type = validateField('type', form.type);
-    newErrors.image = validateField('image', form.image);
+    newErrors.image = imageFile ? '' : validateField('image', form.image);
 
     // Type-specific validation
     if (form.type === 'book') {
@@ -338,12 +389,12 @@ const ProductFormModal = ({ mode, initialData, onClose }: Props) => {
 
     // Filter out empty errors
     const filteredErrors = Object.fromEntries(
-      Object.entries(newErrors).filter(([_, value]) => value !== ''),
+      Object.entries(newErrors).filter(([, value]) => value !== ''),
     );
 
     setErrors(filteredErrors);
     return Object.keys(filteredErrors).length === 0;
-  }, [form, bookFields, flowerFields, stationaryFields, validateField]);
+  }, [form, imageFile, bookFields, flowerFields, stationaryFields, validateField]);
 
   // Memoized input classes to prevent unnecessary recalculations
   const getInputClasses = useMemo(() => {
@@ -353,12 +404,11 @@ const ProductFormModal = ({ mode, initialData, onClose }: Props) => {
     };
   }, [touched, errors]);
 
-  // Improved image upload with error handling
-  const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  // Choosing an image only previews it locally; it is uploaded when the product is saved.
+  const handleImageSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    // Validate file type and size
     const validTypes = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
     if (!validTypes.includes(file.type)) {
       toast.error('Please upload a valid image file (JPEG, PNG, GIF, WEBP)');
@@ -370,39 +420,10 @@ const ProductFormModal = ({ mode, initialData, onClose }: Props) => {
       return;
     }
 
-    const formData = new FormData();
-    formData.append('file', file);
-    formData.append('upload_preset', process.env.NEXT_PUBLIC_CLOUDINARY_UPLOAD_PRESET!);
-
-    setIsLoading(true);
-    try {
-      const res = await fetch(
-        `https://api.cloudinary.com/v1_1/${process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME}/image/upload`,
-        {
-          method: 'POST',
-          body: formData,
-        },
-      );
-
-      if (!res.ok) {
-        throw new Error('Upload failed');
-      }
-
-      const data = await res.json();
-      setForm((prev) => ({ ...prev, image: data.secure_url }));
-      setTouched((prev) => ({ ...prev, image: true }));
-
-      // Validate image field after upload
-      const imageError = validateField('image', data.secure_url);
-      setErrors((prev) => ({ ...prev, image: imageError }));
-
-      toast.success('Image uploaded successfully');
-    } catch (err) {
-      console.error('Upload error:', err);
-      toast.error('Image upload failed. Please try again.');
-    } finally {
-      setIsLoading(false);
-    }
+    setImageFile(file);
+    setImagePreview(URL.createObjectURL(file));
+    setTouched((prev) => ({ ...prev, image: true }));
+    setErrors((prev) => ({ ...prev, image: '' }));
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -454,7 +475,7 @@ const ProductFormModal = ({ mode, initialData, onClose }: Props) => {
       console.log('=== DETERMINING TARGET REF ID ===');
 
       const { rawProducts } = useProductStore.getState();
-      const rawProduct = rawProducts.find((p) => p._id === initialData._id);
+      const rawProduct = rawProducts.find((p) => p._id === initialData?._id);
 
       console.log('rawProduct found:', !!rawProduct);
       console.log(
@@ -554,11 +575,21 @@ const ProductFormModal = ({ mode, initialData, onClose }: Props) => {
         break;
     }
 
-    try {
-      console.log('=== SUBMITTING TO API ===');
-      console.log('Endpoint:', endpoint);
-      console.log('Data:', refData);
+    // Upload the newly chosen image now, right before saving (signed, admin-only upload).
+    let uploadedUrl: string | null = null;
+    if (imageFile) {
+      try {
+        uploadedUrl = (await uploadFile(imageFile, 'products')).url;
+        productData.image = uploadedUrl;
+      } catch (uploadError) {
+        console.error('Image upload error:', uploadError);
+        toast.error('Image upload failed. The product was not saved.');
+        setIsLoading(false);
+        return;
+      }
+    }
 
+    try {
       const res = await fetch(endpoint, {
         method: isEdit ? 'PUT' : 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -568,6 +599,8 @@ const ProductFormModal = ({ mode, initialData, onClose }: Props) => {
       const result = await res.json();
 
       if (!res.ok) {
+        // The product wasn't saved, so the image just uploaded isn't used by anything.
+        await discardUpload(uploadedUrl);
         const errorDetails = result.errors
           ? JSON.stringify(result.errors, null, 2)
           : result.message || result.error;
@@ -575,6 +608,7 @@ const ProductFormModal = ({ mode, initialData, onClose }: Props) => {
         setIsLoading(false);
         return;
       }
+      setImageFile(null);
 
       toast.success(`Product ${isEdit ? 'updated' : 'created'} successfully!`);
 
@@ -630,62 +664,19 @@ const ProductFormModal = ({ mode, initialData, onClose }: Props) => {
         // Still close the modal since the save was successful
         onClose();
       }
-    } catch (err: any) {
+    } catch (err) {
       console.error('Submission error:', err);
+      await discardUpload(uploadedUrl);
       toast.error('Network or server error. Please try again.');
       setIsLoading(false);
     }
   };
 
-  // Optimized form field component with memoization
-  const FormField = useMemo(() => {
-    return ({
-      label,
-      name,
-      placeholder,
-      value,
-      onChange,
-      type = 'text',
-      required = false,
-      min,
-      max,
-      step,
-      disabled = false,
-    }: {
-      label: string;
-      name: string;
-      placeholder: string;
-      value: string;
-      onChange: (e: React.ChangeEvent<HTMLInputElement>) => void;
-      type?: string;
-      required?: boolean;
-      min?: string | number;
-      max?: string | number;
-      step?: string;
-      disabled?: boolean;
-    }) => (
-      <div>
-        <label className="block text-sm font-medium text-gray-700 mb-1">
-          {label} {required && <span className="text-red-500">*</span>}
-        </label>
-        <input
-          name={name}
-          placeholder={placeholder}
-          type={type}
-          value={value}
-          onChange={onChange}
-          min={min}
-          max={max}
-          step={step}
-          disabled={disabled}
-          className={getInputClasses(name)}
-        />
-        {touched[name] && errors[name] && (
-          <p className="text-xs text-red-500 mt-1">{errors[name]}</p>
-        )}
-      </div>
-    );
-  }, [touched, errors, getInputClasses]);
+  // Styling and error message for one field (see the module-level FormField).
+  const fieldProps = (name: string) => ({
+    className: getInputClasses(name),
+    error: touched[name] ? errors[name] || undefined : undefined,
+  });
 
   // Show loading state while initializing data
   if (isInitializing) {
@@ -740,6 +731,7 @@ const ProductFormModal = ({ mode, initialData, onClose }: Props) => {
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <FormField
+                {...fieldProps('name')}
                 label="Name"
                 name="name"
                 placeholder="Product name"
@@ -762,7 +754,7 @@ const ProductFormModal = ({ mode, initialData, onClose }: Props) => {
                     className={`${getInputClasses('type')} ${isEdit ? 'bg-gray-100 text-gray-500' : ''} flex justify-center cursor-pointer`}
                   >
                     {options.find((o) => o.value === form.type)?.label || placeholder}
-                    <ChevronUpDownIcon className="w-5 h-5  pt-1 text-gray-600 " />
+                    <ChevronsUpDown className="w-5 h-5  pt-1 text-gray-600 " />
                   </ListboxButton>
 
                   <ListboxOptions className="absolute mt-1 max-h-60 w-full overflow-auto rounded-md bg-white border border-gray-300 shadow-md text-sm z-10">
@@ -789,6 +781,7 @@ const ProductFormModal = ({ mode, initialData, onClose }: Props) => {
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <FormField
+                {...fieldProps('price')}
                 label="Price ($)"
                 name="price"
                 placeholder="Price"
@@ -801,6 +794,7 @@ const ProductFormModal = ({ mode, initialData, onClose }: Props) => {
               />
 
               <FormField
+                {...fieldProps('stock')}
                 label="Stock"
                 name="stock"
                 placeholder="Available stock"
@@ -812,6 +806,7 @@ const ProductFormModal = ({ mode, initialData, onClose }: Props) => {
               />
             </div>
             <FormField
+              {...fieldProps('discount')}
               label="Discount (%)"
               name="discount"
               placeholder="Discount percentage"
@@ -829,18 +824,23 @@ const ProductFormModal = ({ mode, initialData, onClose }: Props) => {
                 <input
                   type="file"
                   accept="image/*"
-                  onChange={handleImageUpload}
+                  onChange={handleImageSelect}
                   className="absolute inset-0 opacity-0 cursor-pointer z-10"
                 />
-                {form.image ? (
-                  <div className="w-full h-48 overflow-hidden rounded-md">
-                    <img
-                      src={form.image}
-                      alt="Uploaded preview"
-                      className="w-full h-full object-cover object-center transition group-hover:scale-105"
+                {imagePreview || form.image ? (
+                  <div className="relative w-full h-48 overflow-hidden rounded-md">
+                    <Image
+                      src={imagePreview ?? form.image}
+                      alt="Product image preview"
+                      fill
+                      unoptimized
+                      sizes="(max-width: 640px) 100vw, 512px"
+                      className="object-cover object-center transition group-hover:scale-105"
                     />
                     <div className="absolute bottom-0 left-0 right-0 bg-black/50 text-white text-center text-xs py-1">
-                      Click to change image
+                      {imageFile
+                        ? 'Uploaded when you save · click to change'
+                        : 'Click to change image'}
                     </div>
                   </div>
                 ) : (
@@ -886,6 +886,7 @@ const ProductFormModal = ({ mode, initialData, onClose }: Props) => {
                 <div className="space-y-4">
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <FormField
+                      {...fieldProps('author')}
                       label="Author"
                       name="author"
                       placeholder="Book author"
@@ -895,6 +896,7 @@ const ProductFormModal = ({ mode, initialData, onClose }: Props) => {
                     />
 
                     <FormField
+                      {...fieldProps('isbn')}
                       label="ISBN"
                       name="isbn"
                       placeholder="13-digit ISBN"
@@ -906,6 +908,7 @@ const ProductFormModal = ({ mode, initialData, onClose }: Props) => {
 
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <FormField
+                      {...fieldProps('pages')}
                       label="Pages"
                       name="pages"
                       placeholder="Number of pages"
@@ -917,6 +920,7 @@ const ProductFormModal = ({ mode, initialData, onClose }: Props) => {
                     />
 
                     <FormField
+                      {...fieldProps('publisher')}
                       label="Publisher"
                       name="publisher"
                       placeholder="Publisher name"
@@ -927,6 +931,7 @@ const ProductFormModal = ({ mode, initialData, onClose }: Props) => {
 
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <FormField
+                      {...fieldProps('genre')}
                       label="Genre"
                       name="genre"
                       placeholder="Book genre"
@@ -935,6 +940,7 @@ const ProductFormModal = ({ mode, initialData, onClose }: Props) => {
                     />
 
                     <FormField
+                      {...fieldProps('language')}
                       label="Language"
                       name="language"
                       placeholder="Book language"
@@ -944,6 +950,7 @@ const ProductFormModal = ({ mode, initialData, onClose }: Props) => {
                   </div>
 
                   <FormField
+                    {...fieldProps('publicationDate')}
                     label="Publication Date"
                     name="publicationDate"
                     placeholder="Publication date"
@@ -961,6 +968,7 @@ const ProductFormModal = ({ mode, initialData, onClose }: Props) => {
                 <div className="space-y-4">
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <FormField
+                      {...fieldProps('flowerColor')}
                       label="Color"
                       name="flowerColor"
                       placeholder="Flower color"
@@ -970,6 +978,7 @@ const ProductFormModal = ({ mode, initialData, onClose }: Props) => {
                     />
 
                     <FormField
+                      {...fieldProps('freshness')}
                       label="Freshness (%)"
                       name="freshness"
                       placeholder="Freshness percentage"
@@ -987,6 +996,7 @@ const ProductFormModal = ({ mode, initialData, onClose }: Props) => {
 
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <FormField
+                      {...fieldProps('lifespan')}
                       label="Lifespan (days)"
                       name="lifespan"
                       placeholder="Lifespan in days"
@@ -1000,6 +1010,7 @@ const ProductFormModal = ({ mode, initialData, onClose }: Props) => {
                     />
 
                     <FormField
+                      {...fieldProps('season')}
                       label="Season"
                       name="season"
                       placeholder="Growing season"
@@ -1025,6 +1036,7 @@ const ProductFormModal = ({ mode, initialData, onClose }: Props) => {
                   </div>
 
                   <FormField
+                    {...fieldProps('expiryDate')}
                     label="Expiry Date"
                     name="expiryDate"
                     placeholder="Expiry date"
@@ -1042,6 +1054,7 @@ const ProductFormModal = ({ mode, initialData, onClose }: Props) => {
                 <div className="space-y-4">
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <FormField
+                      {...fieldProps('brand')}
                       label="Brand"
                       name="brand"
                       placeholder="Brand name"
@@ -1052,6 +1065,7 @@ const ProductFormModal = ({ mode, initialData, onClose }: Props) => {
                     />
 
                     <FormField
+                      {...fieldProps('stationaryType')}
                       label="Type"
                       name="stationaryType"
                       placeholder="Stationary type"
@@ -1065,6 +1079,7 @@ const ProductFormModal = ({ mode, initialData, onClose }: Props) => {
 
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <FormField
+                      {...fieldProps('material')}
                       label="Material"
                       name="material"
                       placeholder="Material"
@@ -1075,6 +1090,7 @@ const ProductFormModal = ({ mode, initialData, onClose }: Props) => {
                     />
 
                     <FormField
+                      {...fieldProps('stationaryColor')}
                       label="Color"
                       name="stationaryColor"
                       placeholder="Color (comma separated)"
@@ -1090,6 +1106,7 @@ const ProductFormModal = ({ mode, initialData, onClose }: Props) => {
                     <h4 className="font-medium text-gray-700">Dimensions</h4>
                     <div className="grid grid-cols-3 gap-4">
                       <FormField
+                        {...fieldProps('height')}
                         label="Height"
                         name="height"
                         placeholder="Height"
@@ -1107,6 +1124,7 @@ const ProductFormModal = ({ mode, initialData, onClose }: Props) => {
                       />
 
                       <FormField
+                        {...fieldProps('width')}
                         label="Width"
                         name="width"
                         placeholder="Width"
@@ -1124,6 +1142,7 @@ const ProductFormModal = ({ mode, initialData, onClose }: Props) => {
                       />
 
                       <FormField
+                        {...fieldProps('depth')}
                         label="Depth"
                         name="depth"
                         placeholder="Depth"

@@ -4,25 +4,15 @@ import bcrypt from 'bcryptjs';
 import connectToDatabase from '@/lib/mongodb';
 import User from '@/lib/models/User';
 import { z } from 'zod';
-import { checkRateLimit } from '@/lib/utils/rate-limit';
-import { getServerSession } from 'next-auth';
-import { authOptions } from '@/lib/auth';
+import { requireAdmin } from '@/lib/server/auth/guards';
+import { handleError } from '@/lib/server/http';
+import mongoose from 'mongoose';
+import { clientIp, hitRateLimit, tooManyRequests } from '@/lib/server/rateLimit';
 
 export async function POST(req: NextRequest) {
   try {
-    // Rate limiting
-    const ip =
-      req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
-      req.headers.get('x-real-ip') ||
-      'unknown';
-    const rateLimit = checkRateLimit(ip, 5, 15 * 60 * 1000); // 5 attempts in 15 min
-
-    if (!rateLimit.allowed) {
-      return NextResponse.json(
-        { error: 'Too many attempts. Please try again later.' },
-        { status: 429 },
-      );
-    }
+    const limited = await hitRateLimit('register', clientIp(req.headers));
+    if (!limited.success) return tooManyRequests(limited);
 
     await connectToDatabase();
     const body = await req.json();
@@ -55,7 +45,10 @@ export async function POST(req: NextRequest) {
 
     // Check email case-insensitive
     const existingUser = await User.findOne({
-      email: { $regex: new RegExp(`^${email}$`, 'i') },
+      // Escape the address so `.` or `+` in an email are not regex wildcards.
+      email: mongoose.trusted({
+        $regex: new RegExp(`^${email.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i'),
+      }),
     });
 
     if (existingUser) {
@@ -78,20 +71,14 @@ export async function POST(req: NextRequest) {
       userId: user._id,
     });
   } catch (error) {
-    console.error('Registration error:', error);
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+    return handleError(error, 'POST /api/user');
   }
 }
-// În GET route pentru users
-// In GET route for users
-export async function GET(req: NextRequest) {
-  try {
-    const session = await getServerSession(authOptions);
 
-    // Only admin can see user list
-    if (!session || session.user?.role !== 'admin') {
-      return NextResponse.json({ error: 'Access denied' }, { status: 403 });
-    }
+// Admin-only user list
+export async function GET() {
+  try {
+    await requireAdmin();
 
     await connectToDatabase();
 
@@ -106,7 +93,6 @@ export async function GET(req: NextRequest) {
 
     return NextResponse.json(users);
   } catch (error) {
-    console.error('Get users error:', error);
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+    return handleError(error, 'GET /api/user');
   }
 }

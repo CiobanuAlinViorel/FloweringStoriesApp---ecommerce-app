@@ -7,7 +7,6 @@ export async function register() {
     const env = getEnv();
     // next-auth v4 reads NEXTAUTH_URL internally; derive it from APP_URL.
     process.env.NEXTAUTH_URL ??= env.APP_URL;
-
     await import('./sentry.server.config');
   }
 

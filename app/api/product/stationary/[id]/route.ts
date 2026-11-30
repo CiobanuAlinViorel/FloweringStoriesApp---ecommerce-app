@@ -6,14 +6,15 @@ import Product from '@/lib/models/Product';
 import { productSchema, stationarySchema } from '@/lib/validators';
 import { z } from 'zod';
 import mongoose from 'mongoose';
-import { getServerSession } from 'next-auth';
-import { authOptions } from '@/lib/auth';
+import { requireAdmin } from '@/lib/server/auth/guards';
+import { handleError } from '@/lib/server/http';
+import { idParam } from '@/lib/server/params';
+import { deleteImageIfUnused } from '@/lib/server/cloudinary';
 
 // GET /api/product/stationary/[id]
 export async function GET(_: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
-    const par = await params;
-    const id = par.id;
+    const id = await idParam(params);
 
     await connectToDatabase();
 
@@ -22,7 +23,6 @@ export async function GET(_: NextRequest, { params }: { params: Promise<{ id: st
     }
 
     const stationary = await Stationary.findById(id);
-    console.log('Stationary found:', stationary);
 
     if (!stationary) {
       return NextResponse.json({ error: 'Stationary not found' }, { status: 404 });
@@ -32,8 +32,6 @@ export async function GET(_: NextRequest, { params }: { params: Promise<{ id: st
       refId: new mongoose.Types.ObjectId(id),
       type: 'stationary',
     });
-
-    console.log('Associated product found:', product);
 
     return NextResponse.json({
       // Stationary specific fields
@@ -57,8 +55,7 @@ export async function GET(_: NextRequest, { params }: { params: Promise<{ id: st
       }),
     });
   } catch (error) {
-    console.error('Error fetching stationary:', error);
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+    return handleError(error, 'GET /api/product/stationary/[id]');
   }
 }
 
@@ -70,11 +67,8 @@ const stationaryInputSchema = z.object({
 
 export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session || (session.user as any).role !== 'admin') {
-      return NextResponse.json({ error: 'Doar adminii pot crea produse' }, { status: 403 });
-    }
-    const { id } = await params;
+    await requireAdmin();
+    const id = await idParam(params);
     await connectToDatabase();
 
     if (!mongoose.Types.ObjectId.isValid(id)) {
@@ -82,7 +76,6 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
     }
 
     const body = await req.json();
-    console.log('PUT stationary request body:', body);
 
     const parsed = stationaryInputSchema.safeParse(body);
     if (!parsed.success) {
@@ -112,6 +105,14 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
         return NextResponse.json({ error: 'Stationary not found' }, { status: 404 });
       }
 
+      // Remember the current image, so a replaced one can be removed from Cloudinary.
+      const previousProduct = await Product.findOne(
+        { refId: new mongoose.Types.ObjectId(id), type: 'stationary' },
+        { image: 1 },
+      )
+        .session(mongoSession)
+        .lean<{ image?: string }>();
+
       const updatedProduct = await Product.findOneAndUpdate(
         { refId: new mongoose.Types.ObjectId(id), type: 'stationary' },
         { ...product },
@@ -125,6 +126,11 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
 
       await mongoSession.commitTransaction();
 
+      // Saved: remove the replaced image unless something else still uses it.
+      if (previousProduct?.image && previousProduct.image !== updatedProduct.image) {
+        await deleteImageIfUnused(previousProduct.image);
+      }
+
       return NextResponse.json({
         stationary: updatedStationary,
         product: updatedProduct,
@@ -137,19 +143,15 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
       mongoSession.endSession();
     }
   } catch (error) {
-    console.error('Error updating stationary:', error);
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+    return handleError(error, 'PUT /api/product/stationary/[id]');
   }
 }
 
 // DELETE /api/product/stationary/[id]
 export async function DELETE(_: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session || (session.user as any).role !== 'admin') {
-      return NextResponse.json({ error: 'Doar adminii pot crea produse' }, { status: 403 });
-    }
-    const { id } = await params;
+    await requireAdmin();
+    const id = await idParam(params);
     await connectToDatabase();
 
     if (!mongoose.Types.ObjectId.isValid(id)) {
@@ -179,6 +181,9 @@ export async function DELETE(_: NextRequest, { params }: { params: Promise<{ id:
 
       await mongoSession.commitTransaction();
 
+      // Deleted: remove the product image unless something else still uses it.
+      await deleteImageIfUnused(deletedProduct?.image);
+
       return NextResponse.json({
         message: 'Stationary and associated Product deleted',
         deletedProductId: deletedProduct?._id,
@@ -191,7 +196,6 @@ export async function DELETE(_: NextRequest, { params }: { params: Promise<{ id:
       mongoSession.endSession();
     }
   } catch (error) {
-    console.error('Error deleting stationary:', error);
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+    return handleError(error, 'DELETE /api/product/stationary/[id]');
   }
 }

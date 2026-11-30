@@ -7,7 +7,9 @@ import Image from 'next/image';
 import Link from 'next/link';
 import Header from '@/app/components/Header';
 import Footer from '@/app/components/Footer';
-import { useCartStore } from '@/app/stores/CartStore';
+import { cartPricingItems, useCartStore } from '@/app/stores/CartStore';
+import { useShopSettings } from '@/contexts/ShopSettingsContext';
+import { calculateTotals, formatCents, fromCents, pricingSettingsFrom } from '@/lib/pricing';
 import { ArrowLeft, CreditCard, Truck, MapPin, User, Lock, CheckCircle } from 'lucide-react';
 
 // Type definitions
@@ -49,42 +51,40 @@ interface FormErrors {
   [key: string]: string;
 }
 
-// Custom hook for fetching user checkout data
+// Custom hook for fetching user checkout data (signed-in users)
 const useUserCheckoutData = () => {
   const { data: session } = useSession();
-  const [userData, setUserData] = useState<UserData | null>(null);
-  const [loading, setLoading] = useState(false);
+  const userId = session?.user?.id;
+  const [result, setResult] = useState<{ userId: string; data: UserData | null } | null>(null);
 
   useEffect(() => {
-    if (session?.user?.id) {
-      fetchUserData();
-    }
-  }, [session]);
+    if (!userId) return;
+    let cancelled = false;
+    fetch('/api/user/checkout-data')
+      .then((response) => (response.ok ? response.json() : null))
+      .then((json) => {
+        if (!cancelled) setResult({ userId, data: json?.success ? json.data : null });
+      })
+      .catch((error) => {
+        console.error('Error fetching user data:', error);
+        if (!cancelled) setResult({ userId, data: null });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [userId]);
 
-  const fetchUserData = async () => {
-    setLoading(true);
-    try {
-      const response = await fetch('/api/user/checkout-data');
-      if (response.ok) {
-        const result = await response.json();
-        if (result.success) {
-          setUserData(result.data);
-        }
-      }
-    } catch (error) {
-      console.error('Error fetching user data:', error);
-    } finally {
-      setLoading(false);
-    }
-  };
-
+  // Derived: data only for the current user, and loading until it has arrived.
+  const userData = result && result.userId === userId ? result.data : null;
+  const loading = !!userId && result?.userId !== userId;
   return { userData, loading };
 };
 
 export default function CheckoutPage() {
   const { data: session } = useSession();
   const router = useRouter();
-  const { items, getTotalPrice } = useCartStore();
+  const { items } = useCartStore();
+  const { settings: shopSettings } = useShopSettings();
   const { userData, loading: userDataLoading } = useUserCheckoutData();
 
   const [loading, setLoading] = useState(false);
@@ -109,32 +109,45 @@ export default function CheckoutPage() {
     newsletter: false,
   });
 
-  // Update form data when user data is loaded
-  useEffect(() => {
-    if (userData) {
-      setFormData((prevData) => ({
-        ...prevData,
-        firstName: userData.firstName || '',
-        lastName: userData.lastName || '',
-        email: userData.email || '',
-        phone: userData.phone || '',
-        newsletter: userData.newsletter || false,
-        // If user has a saved address, populate it
-        ...(userData.address && {
-          street: userData.address.street || '',
-          city: userData.address.city || '',
-          state: userData.address.state || '',
-          postalCode: userData.address.postalCode || '',
-          country: userData.address.country || 'Romania',
-          details: userData.address.details || '',
-        }),
-      }));
-    }
-  }, [userData]);
+  // Prefill the form once the signed-in user's saved details arrive (during render, not in an
+  // effect: https://react.dev/learn/you-might-not-need-an-effect).
+  const [prefilledFrom, setPrefilledFrom] = useState<UserData | null>(null);
+  if (userData && userData !== prefilledFrom) {
+    setPrefilledFrom(userData);
+    setFormData((prevData) => ({
+      ...prevData,
+      firstName: userData.firstName || '',
+      lastName: userData.lastName || '',
+      email: userData.email || '',
+      phone: userData.phone || '',
+      newsletter: userData.newsletter || false,
+      // If user has a saved address, populate it
+      ...(userData.address && {
+        street: userData.address.street || '',
+        city: userData.address.city || '',
+        state: userData.address.state || '',
+        postalCode: userData.address.postalCode || '',
+        country: userData.address.country || 'Romania',
+        details: userData.address.details || '',
+      }),
+    }));
+  }
 
-  const subtotal = getTotalPrice();
-  const shipping = formData.deliveryMethod === 'pickup' ? 0 : subtotal > 100 ? 0 : 15;
-  const total = subtotal + shipping;
+  // Preview of the price with the same function the server uses to charge (lib/pricing.ts).
+  const pricingSettings = pricingSettingsFrom(shopSettings?.shippingSettings);
+  const pickupAvailable = pricingSettings.localPickupEnabled;
+  // Pickup can only be used when the shop offers it.
+  const deliveryMethod =
+    formData.deliveryMethod === 'pickup' && !pickupAvailable ? 'courier' : formData.deliveryMethod;
+  const pricingItems = cartPricingItems(items);
+  const totals = calculateTotals(pricingItems, pricingSettings, deliveryMethod);
+  const courierTotals =
+    deliveryMethod === 'courier'
+      ? totals
+      : calculateTotals(pricingItems, pricingSettings, 'courier');
+  const subtotal = fromCents(totals.subtotalCents);
+  const shipping = fromCents(totals.shippingCents);
+  const total = fromCents(totals.totalCents);
 
   // Redirect if cart is empty
   if (items.length === 0) {
@@ -189,7 +202,7 @@ export default function CheckoutPage() {
     }
 
     // Address validation (only for courier delivery)
-    if (formData.deliveryMethod === 'courier') {
+    if (deliveryMethod === 'courier') {
       if (!formData.street.trim()) newErrors.street = 'Street address is required';
       if (!formData.city.trim()) newErrors.city = 'City is required';
       if (!formData.postalCode.trim()) newErrors.postalCode = 'Postal code is required';
@@ -209,13 +222,8 @@ export default function CheckoutPage() {
     try {
       // Create order data
       const orderData = {
-        items: items.map((item: any) => ({
-          product: item.id,
-          quantity: item.quantity,
-          lineAmount:
-            (item.discount > 0 ? item.price * (1 - item.discount / 100) : item.price) *
-            item.quantity,
-        })),
+        // Only what and how many: prices and delivery are computed on the server.
+        items: items.map((item) => ({ product: item.id, quantity: item.quantity })),
         customer: {
           firstName: formData.firstName,
           lastName: formData.lastName,
@@ -224,7 +232,7 @@ export default function CheckoutPage() {
           newsletter: formData.newsletter,
         },
         address:
-          formData.deliveryMethod === 'courier'
+          deliveryMethod === 'courier'
             ? {
                 street: formData.street,
                 city: formData.city,
@@ -234,10 +242,9 @@ export default function CheckoutPage() {
                 details: formData.details,
               }
             : null,
-        deliveryMethod: formData.deliveryMethod,
+        deliveryMethod,
         paymentMethod: formData.paymentMethod,
         note: formData.note,
-        totalAmount: total,
         userId: session?.user?.id || null,
       };
 
@@ -262,14 +269,8 @@ export default function CheckoutPage() {
         headers: {
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({
-          orderId: order._id,
-          lineItems: items.map((item: any) => ({
-            name: item.name,
-            unitAmount: item.discount > 0 ? item.price * (1 - item.discount / 100) : item.price,
-            quantity: item.quantity,
-          })),
-        }),
+        // The amount comes from the saved order, not from the browser.
+        body: JSON.stringify({ orderId: order._id }),
       });
 
       if (!paymentResponse.ok) {
@@ -399,37 +400,43 @@ export default function CheckoutPage() {
                     type="radio"
                     name="deliveryMethod"
                     value="courier"
-                    checked={formData.deliveryMethod === 'courier'}
+                    checked={deliveryMethod === 'courier'}
                     onChange={handleInputChange}
                     className="text-[#9a6a63] focus:ring-[#9a6a63]"
                   />
                   <div className="flex-1">
                     <div className="font-medium text-[#9a6a63]">Delivery by Courier</div>
                     <div className="text-sm text-[#9a6a63]/70">
-                      {subtotal > 100 ? 'Free delivery' : '€15.00 delivery fee'}
+                      {courierTotals.shippingCents === 0
+                        ? 'Free delivery'
+                        : `${formatCents(courierTotals.shippingCents)} delivery fee`}
+                      {courierTotals.amountToFreeShippingCents > 0 &&
+                        ` · free from ${formatCents(pricingSettings.freeShippingThresholdCents)} (add ${formatCents(courierTotals.amountToFreeShippingCents)})`}
                     </div>
                   </div>
                 </label>
 
-                <label className="flex items-center gap-4 p-4 border border-[#c1a5a2]/30 rounded-xl cursor-pointer hover:bg-[#9a6a63]/5 transition">
-                  <input
-                    type="radio"
-                    name="deliveryMethod"
-                    value="pickup"
-                    checked={formData.deliveryMethod === 'pickup'}
-                    onChange={handleInputChange}
-                    className="text-[#9a6a63] focus:ring-[#9a6a63]"
-                  />
-                  <div className="flex-1">
-                    <div className="font-medium text-[#9a6a63]">Store Pickup</div>
-                    <div className="text-sm text-[#9a6a63]/70">Free - Pick up from our store</div>
-                  </div>
-                </label>
+                {pickupAvailable && (
+                  <label className="flex items-center gap-4 p-4 border border-[#c1a5a2]/30 rounded-xl cursor-pointer hover:bg-[#9a6a63]/5 transition">
+                    <input
+                      type="radio"
+                      name="deliveryMethod"
+                      value="pickup"
+                      checked={deliveryMethod === 'pickup'}
+                      onChange={handleInputChange}
+                      className="text-[#9a6a63] focus:ring-[#9a6a63]"
+                    />
+                    <div className="flex-1">
+                      <div className="font-medium text-[#9a6a63]">Store Pickup</div>
+                      <div className="text-sm text-[#9a6a63]/70">Free - Pick up from our store</div>
+                    </div>
+                  </label>
+                )}
               </div>
             </div>
 
             {/* Delivery Address - Only show if courier delivery */}
-            {formData.deliveryMethod === 'courier' && (
+            {deliveryMethod === 'courier' && (
               <div className="bg-white/90 backdrop-blur-sm rounded-2xl border border-[#c1a5a2]/20 shadow-xl p-6">
                 <div className="flex items-center gap-3 mb-6">
                   <div className="p-2 bg-[#9a6a63]/10 rounded-lg">
@@ -625,7 +632,7 @@ export default function CheckoutPage() {
 
               {/* Items */}
               <div className="space-y-4 mb-6">
-                {items.map((item: any) => (
+                {items.map((item, index) => (
                   <div key={item.id} className="flex gap-3">
                     <div className="relative w-12 h-12 flex-shrink-0">
                       <Image
@@ -643,16 +650,11 @@ export default function CheckoutPage() {
                       <p className="text-xs text-[#9a6a63]/70 capitalize">{item.type}</p>
                       <div className="flex items-center gap-2 mt-1">
                         <span className="text-sm font-semibold text-[#9a6a63]">
-                          €
-                          {(
-                            (item.discount > 0
-                              ? item.price * (1 - item.discount / 100)
-                              : item.price) * item.quantity
-                          ).toFixed(2)}
+                          {formatCents(totals.lines[index].lineTotalCents)}
                         </span>
                         {item.discount > 0 && (
                           <span className="text-xs text-gray-500 line-through">
-                            €{(item.price * item.quantity).toFixed(2)}
+                            {formatCents(totals.lines[index].unitPriceCents * item.quantity)}
                           </span>
                         )}
                       </div>

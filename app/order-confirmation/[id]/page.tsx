@@ -1,55 +1,27 @@
 import { Suspense } from 'react';
 import { notFound } from 'next/navigation';
-import { getAppUrl } from '@/lib/env';
+import { getOrderView } from '@/lib/server/orderAccess';
 import Image from 'next/image';
 import Link from 'next/link';
 import Header from '@/app/components/Header';
 import Footer from '@/app/components/Footer';
 import { OrderConfirmationClient } from './OrderConfirmationClient';
-import { Package, Truck, MapPin, Mail, Phone, ArrowLeft, Clock } from 'lucide-react';
+import { Package, Truck, MapPin, Mail, ArrowLeft, Clock } from 'lucide-react';
 
-// Fetch order data on server
-// Fetch order data on server - FIXED
-async function getOrder(orderId: string) {
-  try {
-    const baseUrl = getAppUrl();
-    const response = await fetch(`${baseUrl}/api/order/${orderId}`, {
-      cache: 'no-store', // Always fetch fresh data for orders
-      headers: {
-        'Content-Type': 'application/json',
-      },
-    });
+type PageProps = { params: Promise<{ id: string }> };
 
-    if (!response.ok) {
-      console.error('API Error:', response.status, response.statusText);
-      return null;
-    }
-
-    const data = await response.json();
-
-    return data;
-  } catch (error) {
-    console.error('Error fetching order:', error);
-    return null;
-  }
-}
-// Updated OrderConfirmationPage component and generateMetadata function
-
-// Server component
-export default async function OrderConfirmationPage({
-  params,
-}: {
-  params: Promise<{ id: string }>; // Change this type
-}) {
-  // Await params before using
+// Reads the DB directly and checks access: owner, admin, or the HttpOnly grant cookie (set when
+// the order was placed, or by the email link via /api/order/[id]/access). Audit SEC-04.
+// Anyone else gets the same 404 as for an order that doesn't exist.
+export default async function OrderConfirmationPage({ params }: PageProps) {
   const { id } = await params;
-  const order = await getOrder(id);
+  const order = await getOrderView(id);
 
   if (!order) {
     notFound();
   }
 
-  const getStatusColor = (status: string) => {
+  const getStatusColor = (status?: string) => {
     switch (status) {
       case 'succeeded':
         return 'text-green-600 bg-green-50';
@@ -64,7 +36,7 @@ export default async function OrderConfirmationPage({
     }
   };
 
-  const getStatusText = (paymentStatus: string, orderStatus: string) => {
+  const getStatusText = (paymentStatus?: string, orderStatus?: string) => {
     if (paymentStatus === 'succeeded') {
       switch (orderStatus) {
         case 'pending':
@@ -117,7 +89,7 @@ export default async function OrderConfirmationPage({
               </div>
 
               <div className="space-y-4">
-                {order.items?.map((orderItem: any) => (
+                {order.items?.map((orderItem) => (
                   <div
                     key={orderItem._id}
                     className="flex gap-4 p-4 border border-[#c1a5a2]/20 rounded-xl hover:bg-[#9a6a63]/5 transition-colors"
@@ -177,12 +149,6 @@ export default async function OrderConfirmationPage({
                         {order.customer?.email || order.guestEmail}
                       </span>
                     </div>
-                    {order.customer?.phone && (
-                      <div className="flex items-center gap-2">
-                        <Phone size={14} className="text-[#9a6a63]/70" />
-                        <span className="text-[#9a6a63]/70">{order.customer.phone}</span>
-                      </div>
-                    )}
                   </div>
                 </div>
 
@@ -269,21 +235,8 @@ export default async function OrderConfirmationPage({
   );
 }
 
-// Generate metadata for SEO - ALSO needs to await params
-export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
-  const { id } = await params; // Await params here too
-  const order = await getOrder(id);
-
-  if (!order) {
-    return {
-      title: 'Order Not Found | Flowering Stories',
-      description: 'The order you are looking for could not be found.',
-    };
-  }
-
-  return {
-    title: `Order #${id.slice(-8)} | Flowering Stories`,
-    description: `Order confirmation for your purchase on ${new Date(order.createdAt).toLocaleDateString()}`,
-    robots: 'noindex, nofollow', // Don't index order pages for privacy
-  };
-}
+// Order pages are private: a fixed title, never indexed, and no DB read just for metadata.
+export const metadata = {
+  title: 'Order Details | Flowering Stories',
+  robots: { index: false, follow: false },
+};

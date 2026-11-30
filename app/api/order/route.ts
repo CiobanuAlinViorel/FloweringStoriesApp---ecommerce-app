@@ -2,97 +2,91 @@ import { NextRequest, NextResponse } from 'next/server';
 import connectToDatabase from '@/lib/mongodb';
 import Order from '@/lib/models/Order';
 import OrderItem from '@/lib/models/OrderItem';
-import Product from '@/lib/models/Product';
 import User from '@/lib/models/User';
 import { orderSchema, orderItemSchema } from '@/lib/validators';
 import { z } from 'zod';
-import { getServerSession } from 'next-auth';
-import { authOptions } from '@/lib/auth';
 import Address from '@/lib/models/Address';
+import { getOptionalSession, isAdmin, requireUser } from '@/lib/server/auth/guards';
+import { handleError } from '@/lib/server/http';
+import { returnStock, takeStock, type StockLine } from '@/lib/server/stock';
+import {
+  ORDER_ACCESS_COOKIE,
+  addOrderGrant,
+  orderAccessCookieOptions,
+} from '@/lib/server/orderAccess';
+import { clientIp, hitRateLimit, tooManyRequests } from '@/lib/server/rateLimit';
+import { priceOrder } from '@/lib/server/orderPricing';
+import { fromCents } from '@/lib/pricing';
 
 export async function POST(req: NextRequest) {
-  const session = await getServerSession(authOptions);
-  const userId = session?.user?.id ?? null;
-  await connectToDatabase();
-  const body = await req.json();
-
-  // Extragem items separat pentru validare + creare
-  const { items, customer, address, ...orderData } = body;
-
-  const itemSchema = z.array(orderItemSchema);
-  const itemsValidation = itemSchema.safeParse(items);
-  const orderValidation = orderSchema.safeParse({
-    ...orderData,
-    // Include customer data in validation
-    guestEmail: !userId ? customer?.email : undefined,
-    guestName: !userId ? `${customer?.firstName} ${customer?.lastName}` : undefined,
-  });
-
-  if (!itemsValidation.success) {
-    console.log('Items validation failed:', itemsValidation.error.issues);
-  }
-  if (!orderValidation.success) {
-    console.log('Order validation failed:', orderValidation.error.issues);
-  }
-
-  if (!itemsValidation.success || !orderValidation.success) {
-    console.log('Nepoate ai probleme cu validarea');
-    return NextResponse.json(
-      {
-        error: {
-          items: itemsValidation.error?.flatten?.(),
-          order: orderValidation.error?.flatten?.(),
-        },
-      },
-      { status: 400 },
-    );
-  }
-
-  // Validate customer data
-  if (!customer || !customer.email || !customer.firstName || !customer.lastName) {
-    console.log('Date client incomplete');
-    return NextResponse.json(
-      {
-        error: 'Date client obligatorii: firstName, lastName, email',
-      },
-      { status: 400 },
-    );
-  }
-
-  if (!userId && (!customer.email || !customer.firstName)) {
-    console.log('Nu sunt buni numele pentru guest');
-    return NextResponse.json(
-      {
-        error: 'Trebuie să furnizezi nume și email ca guest.',
-      },
-      { status: 400 },
-    );
-  }
+  // Stock taken for this order that must be given back if saving the order fails.
+  let stockToReturn: StockLine[] | null = null;
 
   try {
-    // Validate products and stock
-    for (const item of items) {
-      const product = await Product.findById(item.product);
-      if (!product) {
-        return NextResponse.json(
-          {
-            error: `Produsul ${item.product} nu a fost găsit`,
+    const limited = await hitRateLimit('checkout', clientIp(req.headers));
+    if (!limited.success) return tooManyRequests(limited);
+
+    const session = await getOptionalSession();
+    const userId = session?.user.id ?? null;
+    await connectToDatabase();
+    const body = await req.json();
+
+    // Extragem items separat pentru validare + creare
+    const { items, customer, address, ...orderData } = body;
+
+    const itemSchema = z.array(orderItemSchema);
+    const itemsValidation = itemSchema.safeParse(items);
+    const orderValidation = orderSchema.safeParse({
+      ...orderData,
+      // Include customer data in validation
+      guestEmail: !userId ? customer?.email : undefined,
+      guestName: !userId ? `${customer?.firstName} ${customer?.lastName}` : undefined,
+    });
+
+    if (!itemsValidation.success || !orderValidation.success) {
+      return NextResponse.json(
+        {
+          error: {
+            items: itemsValidation.error?.flatten?.(),
+            order: orderValidation.error?.flatten?.(),
           },
-          { status: 400 },
-        );
-      }
-      if (product.stock < item.quantity) {
-        return NextResponse.json(
-          {
-            error: `Stoc insuficient pentru ${product.name}`,
-          },
-          { status: 400 },
-        );
-      }
+        },
+        { status: 400 },
+      );
     }
 
+    // Validate customer data
+    if (!customer || !customer.email || !customer.firstName || !customer.lastName) {
+      return NextResponse.json(
+        {
+          error: 'Date client obligatorii: firstName, lastName, email',
+        },
+        { status: 400 },
+      );
+    }
+
+    if (!userId && (!customer.email || !customer.firstName)) {
+      return NextResponse.json(
+        {
+          error: 'Trebuie să furnizezi nume și email ca guest.',
+        },
+        { status: 400 },
+      );
+    }
+
+    // Prices, discounts and shipping come from the database and the shop settings, never from
+    // the browser (audit SEC-01 / BL-08). Done before any stock is taken.
+    const priced = await priceOrder(itemsValidation.data, orderValidation.data.deliveryMethod);
+    const { totals } = priced;
+
+    // Take the stock for the whole order atomically: 409 if any product is short, and
+    // nothing is taken in that case. This is the only place a purchase reduces stock.
+    const stockLines: StockLine[] = itemsValidation.data;
+    await takeStock(stockLines);
+    stockToReturn = stockLines;
+
     // Creează address doar dacă e courier
-    let savedAddress: any = null;
+    let savedAddress: { _id: unknown } | null = null;
     if (orderData.deliveryMethod === 'courier' && address) {
       savedAddress = await Address.create({
         street: address.street,
@@ -112,32 +106,26 @@ export async function POST(req: NextRequest) {
         phone: customer.phone,
         newsletter: customer.newsletter || false,
         // Save the address as default if courier delivery
-        ...(savedAddress !== null ? { address: (savedAddress as { _id: any })._id } : {}),
+        ...(savedAddress !== null ? { address: savedAddress._id } : {}),
       });
     }
 
-    // Creează fiecare OrderItem în baza de date și actualizează stock-ul
     const createdOrderItems = await Promise.all(
-      items.map(async (item: any) => {
+      priced.lines.map(async (line) => {
         const orderItem = await OrderItem.create({
-          product: item.product,
-          quantity: item.quantity,
-          lineAmount: item.lineAmount,
+          product: line.product,
+          quantity: line.quantity,
+          name: line.name,
+          discount: line.discountPercent,
+          unitPrice: fromCents(line.discountedUnitPriceCents),
+          lineAmount: fromCents(line.lineTotalCents),
         });
-
-        // ✅ NU mai scădem stocul aici!
-        // Stocul a fost deja scăzut în cartStore prin reserve-stock API
-
-        console.log(`✅ OrderItem created for product ${item.product}, quantity: ${item.quantity}`);
-
         return orderItem._id;
       }),
     );
 
-    // Calculează total
-    const total = items.reduce((acc: number, item: any) => acc + item.lineAmount, 0);
+    const total = fromCents(totals.totalCents);
 
-    // Creează comanda
     const order = await Order.create({
       user: userId || undefined,
       guestEmail: !userId ? customer.email : undefined,
@@ -151,6 +139,9 @@ export async function POST(req: NextRequest) {
         phone: customer.phone,
       },
       totalAmount: total,
+      subtotalAmount: fromCents(totals.subtotalCents),
+      discountAmount: fromCents(totals.discountCents),
+      shippingCost: fromCents(totals.shippingCents),
       deliveryMethod: orderData.deliveryMethod,
       paymentMethod: orderData.paymentMethod,
       note: orderData.note,
@@ -163,6 +154,8 @@ export async function POST(req: NextRequest) {
         // stripePaymentIntentId va fi adăugat mai târziu
       },
     });
+    // The order now owns the stock; from here on it is returned only if the checkout expires.
+    stockToReturn = null;
 
     // Populate order before returning
     const populatedOrder = await Order.findById(order._id)
@@ -176,60 +169,62 @@ export async function POST(req: NextRequest) {
       .populate('address')
       .lean();
 
-    return NextResponse.json(
-      {
-        success: true,
-        order: populatedOrder,
-      },
-      { status: 201 },
+    const res = NextResponse.json({ success: true, order: populatedOrder }, { status: 201 });
+    // This browser may view and pay for the order it just placed (guests included). The grant
+    // lives in an HttpOnly cookie, so no secret has to travel in the Stripe success URL.
+    res.cookies.set(
+      ORDER_ACCESS_COOKIE,
+      addOrderGrant(req.cookies.get(ORDER_ACCESS_COOKIE)?.value, String(order._id)),
+      orderAccessCookieOptions,
     );
+    return res;
   } catch (error) {
-    console.error('Eroare la creare comandă:', error);
-    return NextResponse.json(
-      {
-        success: false,
-        message: 'Server error',
-        error: error instanceof Error ? error.message : String(error),
-      },
-      { status: 500 },
-    );
+    if (stockToReturn) {
+      await returnStock(stockToReturn).catch((e) =>
+        console.error('POST /api/order: failed to return stock after an error', e),
+      );
+    }
+    return handleError(error, 'POST /api/order');
   }
 }
 
-export async function GET(_: NextRequest) {
-  const session = await getServerSession(authOptions);
-  if (!session) return NextResponse.json({ error: 'Neautorizat' }, { status: 401 });
+export async function GET() {
+  try {
+    const session = await requireUser();
 
-  await connectToDatabase();
+    await connectToDatabase();
 
-  let orders;
-  if ((session.user as any).role === 'admin') {
-    orders = await Order.find()
-      .populate({
-        path: 'items',
-        populate: {
-          path: 'product',
-          select: 'name type image price',
-        },
-      })
-      .populate('user', 'email firstName lastName')
-      .populate('address')
-      .sort({ createdAt: -1 });
-  } else {
-    orders = await Order.find({ user: session.user.id })
-      .populate({
-        path: 'items',
-        populate: {
-          path: 'product',
-          select: 'name type image price',
-        },
-      })
-      .populate('address')
-      .sort({ createdAt: -1 });
+    let orders;
+    if (isAdmin(session)) {
+      orders = await Order.find()
+        .populate({
+          path: 'items',
+          populate: {
+            path: 'product',
+            select: 'name type image price',
+          },
+        })
+        .populate('user', 'email firstName lastName')
+        .populate('address')
+        .sort({ createdAt: -1 });
+    } else {
+      orders = await Order.find({ user: session.user.id })
+        .populate({
+          path: 'items',
+          populate: {
+            path: 'product',
+            select: 'name type image price',
+          },
+        })
+        .populate('address')
+        .sort({ createdAt: -1 });
+    }
+
+    return NextResponse.json({
+      success: true,
+      orders,
+    });
+  } catch (error) {
+    return handleError(error, 'GET /api/order');
   }
-
-  return NextResponse.json({
-    success: true,
-    orders,
-  });
 }

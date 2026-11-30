@@ -9,7 +9,7 @@ interface ProductTabsProps {
   product: {
     _id: string;
     name: string;
-    reviews: any[];
+    reviews: unknown[];
   };
   productDetails: React.ReactNode;
   reviewSection: React.ReactNode;
@@ -32,19 +32,24 @@ export default function ProductTabs({ product, productDetails, reviewSection }: 
   // Check if user has already reviewed this product
   const [hasUserReviewed, setHasUserReviewed] = useState(false);
 
+  // Public reviews carry no emails or user ids (audit SEC-07), so ask the server, which knows
+  // the session, whether this viewer has already reviewed the product.
+  const userId = session?.user?.id;
+  // Some sessions (OAuth) carry first/last name alongside `name`.
+  const reviewer = session?.user as { firstName?: string; lastName?: string } | undefined;
   useEffect(() => {
-    if (session?.user?.email && product.reviews) {
-      // Check if current user has already reviewed this product
-      const userFullName =
-        (session.user as any).firstName && (session.user as any).lastName
-          ? `${(session.user as any).firstName} ${(session.user as any).lastName}`
-          : session.user.name;
-      const userReview = product.reviews.find(
-        (review) => review.user === userFullName || review.userEmail === session.user.email,
-      );
-      setHasUserReviewed(!!userReview);
-    }
-  }, [session, product.reviews]);
+    if (!userId) return;
+    let cancelled = false;
+    fetch(`/api/review?product=${product._id}&limit=1`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!cancelled && data) setHasUserReviewed(data.viewerHasReviewed === true);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [userId, product._id]);
 
   // Handle review form submission
   const handleSubmitReview = async (e: React.FormEvent) => {
@@ -76,10 +81,8 @@ export default function ProductTabs({ product, productDetails, reviewSection }: 
         headers: {
           'Content-Type': 'application/json',
         },
+        // Who wrote it comes from the session on the server, never from the body.
         body: JSON.stringify({
-          user: session.user.name || 'User',
-          userEmail: session.user.email,
-          userId: session.user.id,
           product: product._id,
           rating: reviewForm.rating,
           comment: reviewForm.comment.trim(),
@@ -88,7 +91,7 @@ export default function ProductTabs({ product, productDetails, reviewSection }: 
 
       if (!response.ok) {
         const errorData = await response.json();
-        throw new Error(errorData.message || 'Failed to submit review');
+        throw new Error(errorData.message || errorData.error || 'Failed to submit review');
       }
 
       setReviewSuccess(true);
@@ -226,14 +229,12 @@ export default function ProductTabs({ product, productDetails, reviewSection }: 
                     {/* User Info Display */}
                     <div className="flex items-center gap-3 p-4 bg-white/50 rounded-xl border border-[#c1a5a2]/10">
                       <div className="w-10 h-10 bg-gradient-to-br from-[#9a6a63] to-[#c1a5a2] rounded-full flex items-center justify-center text-white font-semibold">
-                        {(session.user as any).firstName?.charAt(0) ||
-                          session.user.name?.charAt(0) ||
-                          'U'}
+                        {reviewer?.firstName?.charAt(0) || session.user.name?.charAt(0) || 'U'}
                       </div>
                       <div>
                         <p className="font-medium text-[#9a6a63]">
-                          {(session.user as any).firstName && (session.user as any).lastName
-                            ? `${(session.user as any).firstName} ${(session.user as any).lastName}`
+                          {reviewer?.firstName && reviewer.lastName
+                            ? `${reviewer.firstName} ${reviewer.lastName}`
                             : session.user.name || 'User'}
                         </p>
                         <p className="text-sm text-[#9a6a63]/70">Reviewing as</p>

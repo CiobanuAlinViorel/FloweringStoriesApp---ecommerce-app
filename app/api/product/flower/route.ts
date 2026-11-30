@@ -4,8 +4,8 @@ import Product from '@/lib/models/Product';
 import { flowerSchema, productSchema } from '@/lib/validators';
 import { z } from 'zod';
 import Flower from '@/lib/models/Flower';
-import { getServerSession } from 'next-auth';
-import { authOptions } from '@/lib/auth';
+import { requireAdmin } from '@/lib/server/auth/guards';
+import { handleError } from '@/lib/server/http';
 
 // combinăm schema: validăm book și product (fără refId!)
 const flowerProductSchema = z.object({
@@ -14,31 +14,32 @@ const flowerProductSchema = z.object({
 });
 
 export async function GET() {
-  await connectToDatabase();
-  const flowers = await Flower.find();
-  const productsFlower = await Product.find({ type: 'flower' });
+  try {
+    await connectToDatabase();
+    const flowers = await Flower.find();
+    const productsFlower = await Product.find({ type: 'flower' });
 
-  const data = { flowers, productsFlower };
+    const data = { flowers, productsFlower };
 
-  return NextResponse.json({ data }, { status: 200 });
+    return NextResponse.json({ data }, { status: 200 });
+  } catch (error) {
+    return handleError(error, 'GET /api/product/flower');
+  }
 }
 
 export async function POST(req: NextRequest) {
-  const session = await getServerSession(authOptions);
-  if (!session || (session.user as any).role !== 'admin') {
-    return NextResponse.json({ error: 'Doar adminii pot crea produse' }, { status: 403 });
-  }
-  await connectToDatabase();
-  const body = await req.json();
-
-  const parsed = flowerProductSchema.safeParse(body);
-  if (!parsed.success) {
-    return NextResponse.json({ errors: z.flattenError(parsed.error) }, { status: 400 });
-  }
-
-  const { flower, product } = parsed.data;
-
   try {
+    await requireAdmin();
+    await connectToDatabase();
+    const body = await req.json();
+
+    const parsed = flowerProductSchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json({ errors: z.flattenError(parsed.error) }, { status: 400 });
+    }
+
+    const { flower, product } = parsed.data;
+
     const createdFlower = await Flower.create(flower);
 
     const createdProduct = await Product.create({
@@ -50,7 +51,6 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ book: createdFlower, product: createdProduct }, { status: 201 });
   } catch (error) {
-    console.error('Eroare la creare carte + produs:', error);
-    return NextResponse.json({ message: 'Server error', error }, { status: 500 });
+    return handleError(error, 'POST /api/product/flower');
   }
 }

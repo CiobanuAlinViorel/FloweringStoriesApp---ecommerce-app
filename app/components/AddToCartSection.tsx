@@ -4,6 +4,7 @@
 import { useState } from 'react';
 import { useCartStore } from '@/app/stores/CartStore';
 import { ShoppingCart, Plus, Minus, Loader2 } from 'lucide-react';
+import toast from 'react-hot-toast';
 
 interface AddToCartSectionProps {
   product: {
@@ -55,8 +56,8 @@ export default function AddToCartSection({ product }: AddToCartSectionProps) {
         const result = await addItem(cartProduct);
 
         if (!result.success) {
-          console.error('Failed to add item:', result.message);
-          break; // Oprește dacă nu poate adăuga
+          toast.error(result.message);
+          break;
         }
       }
 
@@ -65,17 +66,7 @@ export default function AddToCartSection({ product }: AddToCartSectionProps) {
     } catch (error) {
       console.error('Error adding to cart:', error);
 
-      // Show error toast
-      const toast = document.createElement('div');
-      toast.className =
-        'fixed top-20 right-4 bg-red-500 text-white px-4 py-2 rounded-lg shadow-lg z-50';
-      toast.textContent = 'Failed to add to cart. Please try again.';
-      document.body.appendChild(toast);
-      setTimeout(() => {
-        if (document.body.contains(toast)) {
-          document.body.removeChild(toast);
-        }
-      }, 3000);
+      toast.error('Failed to add to cart. Please try again.');
     } finally {
       setLoading(false);
     }

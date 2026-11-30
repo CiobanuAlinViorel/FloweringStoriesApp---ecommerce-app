@@ -39,12 +39,19 @@ const buildServerSchema = () =>
     NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: optional,
 
     NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME: optional,
-    NEXT_PUBLIC_CLOUDINARY_UPLOAD_PRESET: optional,
+    // Server-only: signed admin uploads and image deletion (lib/server/cloudinary.ts)
+    CLOUDINARY_API_KEY: optional,
+    CLOUDINARY_API_SECRET: optional,
 
     EMAIL_HOST: optional,
     EMAIL_USER: optional,
     EMAIL_PASS: optional,
     EMAIL_FROM: optional,
+
+    // Shared rate limiting (lib/server/rateLimit.ts). Without them a per-instance in-memory
+    // limiter is used, which is fine locally but not shared between serverless instances.
+    UPSTASH_REDIS_REST_URL: z.url({ protocol: /^https$/ }).optional(),
+    UPSTASH_REDIS_REST_TOKEN: optional,
 
     SENTRY_AUTH_TOKEN: optional,
     NEXT_PUBLIC_SENTRY_DSN: optional,
